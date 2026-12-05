@@ -1,6 +1,3 @@
-
- href="https://aistudio.google.com/apps">Start building</a>
-
 I've created a README.md tailored to your Alpha Genesis & Alpha Grid Markets repository—covering the multi-asset architecture (BTC, ETH, AGW), repository structure, setup instructions, environment configuration, and mainnet/security guardrails. You can download it above or copy the raw Markdown below directly into GitHub:
 
 # Alpha Genesis & Alpha Grid Markets
