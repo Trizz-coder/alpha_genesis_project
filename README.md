@@ -1,5 +1,3 @@
-I've created a README.md tailored to your Alpha Genesis & Alpha Grid Markets repository—covering the multi-asset architecture (BTC, ETH, AGW), repository structure, setup instructions, environment configuration, and mainnet/security guardrails. You can download it above or copy the raw Markdown below directly into GitHub:
-
 # Alpha Genesis & Alpha Grid Markets
 
 An all-in-one multi-chain cryptocurrency network, wrapped-asset vault, and AI-assisted stock and crypto trading application built for **Alpha Genesis** and **Alpha Grid Markets**.
