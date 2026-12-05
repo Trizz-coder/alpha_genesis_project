@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="ag-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0F19"/>
+      <stop offset="100%" stop-color="#16213E"/>
+    </linearGradient>
+    <linearGradient id="ag-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer Hexagonal Shield -->
+  <polygon points="128,12 232,72 232,184 128,244 24,184 24,72" fill="url(#ag-bg)" stroke="url(#ag-gold)" stroke-width="8"/>
+  <!-- Inner Zone Ring -->
+  <circle cx="128" cy="128" r="72" fill="none" stroke="#38BDF8" stroke-width="3" stroke-dasharray="12 6" opacity="0.6"/>
+  <!-- Stylized Alpha 'A' / Genesis Apex -->
+  <path d="M128 56 L178 184 L154 184 L143 154 L113 154 L102 184 L78 184 Z M128 96 L119 132 L137 132 Z" fill="url(#ag-gold)"/>
+</svg>

@@ -1,0 +1,192 @@
+# Alpha Genesis — AI, Trading Bots & Interledger Trading Zone Upgrade (paste-ready builder prompt)
+
+Travis's own summary, 2026-11-25: "the real time data is real, not the money." The CoinGecko price feed in Alpha Genesis is live and ticking. The balances are a simulated/demo ledger: cash jumped from $4,505 to $25,000 overnight, BTC held changed from 0.396 to 0.45, and the portfolio total fell while prices rose. AGW (Alpha Genesis Wrapped) is the app's own token and has no real market — the app prices it at exactly ETH's price. Travis's design for AGW, added 2026-11-25: AGW wraps Bitcoin and Ethereum — real BTC and ETH are locked in a vault and AGW is minted as a redeemable claim on them, so AGW's value comes from the locked coins. That backing does not exist yet — it is specified in section 6 and AGW stays labelled app-assigned until real reserves are locked and verified. This upgrade adds AI across the app, trading bots, a unified Interledger Trading Zone, and live stock quotes, while keeping every number honest about whether it is live, demo, or app-assigned. It does NOT make the app bug-free or problem-free — no app is — it adds self-checks and honest status labels so problems show up instead of hiding. Travis's bar for the bots, 2026-11-25: 1000× better than the "Intellectium Trades" Facebook ad for automated arbitrage trading (flexarbitrage.com) — that ad's bot is unverified and unregulated, so Alpha Genesis beats it by proving every trade in paper mode with real numbers instead of asking anyone to trust it. Travis's build order, 2026-11-25: build it with real-time data and real money — the live-trading wiring is part of the build, not a later add-on. Paper mode is still the default until a real exchange account is connected and the owner enables live trading, because code alone cannot create real money or real exchange access. Added 2026-11-25 evening: a self-healing Ops AI (the App Doctor, section 8) that does the IT — it watches the app, fixes routine issues, removes duplicate files safely, and keeps the app running, with every fix logged and reversible. It would have caught a real example from the live app the same day: the paper-trade ticket showed a $94,250 limit price while BTC was trading near $60,811 and the loaded setup said $60,814.34. Added 2026-11-25 evening: a futuristic, top-of-the-line redesign (section 9) — deep-space dark with layered glass and aurora light to match the 5D logo, crisp live numbers, smooth motion, and a clean phone layout, without changing any numbers, signals, or labels. Added 2026-11-26: the trading screen now follows the Bitunix ad's layout — pair header, chart, Buy / Long and Sell / Short buttons — built fancier and more up to date, with an AI insight strip Bitunix does not have, and with the candlestick chart as a big floating glass hero card in the RapidWombat / Hercules dashboard style. Added 2026-11-25 evening: full trading-platform features (section 10) — advanced order types, order book depth, price alerts, market news, backtesting, and portfolio analytics, all paper-first, with margin, futures, and options deliberately left out.
+
+## How to use this file
+
+1. Open Google AI Studio and open the **Alpha Genesis** project. Sign in as **the account that owns the Alpha Genesis project** (do not guess which account — use the one that owns the project).
+2. Paste the whole prompt in the section below into the builder, in one go.
+3. Attach the logo PNG files from the files folder when you paste the prompt, so the builder can use them in section 7: `alpha-genesis-logo.png`, `alpha-genesis-app-icon-512.png`, and `agw-token-icon-512.png`.
+4. After the builder reports done, check each new screen on the phone layout before calling it finished: the Diagnostics screen, one bot turned on in paper mode, the Interledger Trading Zone, the stock quotes screen, the AGW Wrap screen, the Ops / App Doctor screen, the new futuristic look on every screen, and the trading-platform features.
+
+---
+
+## PASTE BELOW THIS LINE
+
+Build the following upgrade to the Alpha Genesis app. Keep everything that already works exactly as it is: the wallet/portfolio screens, the AMM DEX, the SMA-20 / SMA-50 / RSI-14 signal model with Conservative / Moderate / Aggressive profiles, the order ticket, the runtimes, and the Substrate FRAME pallet, Interledger ILP router, and EVM Solidity wrapper workbenches. Change nothing else on screens this prompt does not name.
+
+### 1. AI integrated across the whole app
+
+1. Add one shared AI assistant that works across every module (portfolio, markets, signals, bots, Interledger Trading Zone, stocks). It answers in plain language, in the same place on every screen.
+2. Give every module its own AI job, not just a label:
+   - Portfolio AI: explains what changed in the portfolio and why, in plain words.
+   - Markets AI: explains what a price move means and what it does not mean.
+   - Signals AI: explains every signal in plain language — why it says BUY or SELL, which indicator drove it, and what could make it wrong.
+   - Bots AI: explains every bot decision in plain language — why it opened, changed, or closed a position.
+   - Interledger Zone AI: explains a cross-chain trade before it runs, including fees and what is simulated.
+3. Add a Diagnostics / Status screen, reachable from the main menu, that checks three things and shows the result in plain words:
+   - Price feed: "Live" when the CoinGecko feed is ticking, "Offline" when it is not, with the time of the last good tick.
+   - Wallet connection: "No wallet connected" until a real wallet is actually connected; never show a wallet as connected when it is not.
+   - Bot state: which bots are on or off, and whether they are running on paper or live.
+4. The Diagnostics screen must also show one honest line at the top: **"Live prices, simulated holdings — demo balances until a real wallet is connected."**
+5. Errors must be visible and plain. If a feed, a bot, or a trade fails, show what failed and what to do next. Never show a silent failure, and never show a fake success message for something that did not happen.
+6. Do NOT claim the app is bug-free or problem-free anywhere in the app. The Diagnostics screen and the honest status labels are how problems get found, not hidden.
+
+### 2. Trading bots, so the customer does not have to do the legwork
+
+1. Add trading bots built on the existing SMA-20 / SMA-50 / RSI-14 signal model, using the three existing risk profiles: Conservative, Moderate, Aggressive.
+2. Each bot must have its own controls on one Bots screen:
+   - On / Off switch.
+   - Max allocation (percent of the portfolio the bot may use).
+   - Stop-loss and take-profit, set per bot.
+   - Which coins it may trade.
+3. Bots run on PAPER trading by default and trade the demo ledger only. Every bot trade must be labelled **"Paper trade"** on the bot screen and in the trade history.
+4. Build the LIVE-trading wiring into the bots from the start, so real money is a switch, not a rebuild: real order execution through an exchange API, real balances read from the exchange, and real fees shown on every trade. But the live switch stays LOCKED until all three of these are true, and the app must say so on the Bots screen:
+   - A real wallet or exchange account is connected.
+   - API keys are stored in **AI Studio Settings > Secrets** (never typed into the app, never pasted in chat).
+   - The owner turns on live trading with an explicit switch.
+   Until all three are true, the live-trading switch stays locked and says why. Code alone cannot create real money, a real exchange account, or real funds — those come from the owner.
+5. Every bot decision must be explained in plain language by the Bots AI: why it traded, what signal it followed, and what the risk was.
+6. Show this risk disclosure on the Bots screen, in plain words, and do not soften it: **"Trading bots can lose money. Signals are not guaranteed financial advice. Paper trading uses simulated money and does not predict real results."**
+7. Add an arbitrage scanner bot alongside the signal bots. It watches the same coin's price on more than one exchange or feed and flags a gap — buy low on one, sell high on the other. In paper mode it must record the gap, the fees on both sides, and whether the trade would have made money after fees. Most gaps do not survive fees, and the bot must show that honestly instead of hiding it. Live arbitrage stays behind the same triple gate as every other live trade (rule 4), and it also needs capital sitting on both exchanges before it can run, because an arbitrage trade cannot move money between exchanges after the price has already moved. Never show an arbitrage result as profit without subtracting both fees first.
+
+### 3. Parachain / Interledger zone as one trading platform
+
+1. Unify the Substrate parachain workbench and the Interledger ILP workbench into one screen called the **Interledger Trading Zone**. Keep the deep workbench details behind a "Workbench details" section on that same screen — do not delete them.
+2. In the Interledger Trading Zone, a customer can buy, sell, and cash out across BTC, ETH, DOT, SOL, ATOM, USDC, and AGW in one place:
+   - One order ticket for all seven coins, with real-time prices shown next to each coin.
+   - A cash-out view that shows the cash balance and the cash-out amount before confirming.
+   - The same paper-trading rules as the bots: every trade is labelled **"Paper trade"** until live trading is gated on under section 2.
+3. State plainly on the Interledger Trading Zone screen: **"Cash-out to real fiat needs a real exchange or bank rail and is not live until one is connected. Until then, cash-out is simulated."** Build the cash-out wiring for a real rail into the zone (the integration points, not a fake button), so connecting a real rail later is a switch, not a rebuild. Do not show a simulated cash-out as if real money left the app.
+4. Keep the existing workbench features working inside the zone: Substrate FRAME pallet (proof-of-reserve attestation, HTLC), Interledger ILP router (clearing, flow graph), and the EVM Solidity wrapper (AlphaGenesisWrapper.sol).
+
+### 4. Stock market built in — real-time data
+
+1. Add a full Stocks section with real-time data: major indices (S&P 500, Nasdaq, Dow Jones, TSX) and well-known stocks, fetched live from a market-data API, with the time of the last quote shown next to each price and the feed refreshing on its own. Show each stock's price, day change, and a simple price chart.
+2. Add a watchlist the customer can build, and a top movers list (biggest gainers and losers of the day).
+3. Stocks can be paper-traded in the app, the same as crypto: buy and sell in paper mode, using the live price at the time of the trade, with every stock trade labelled **"Paper trade"**.
+4. Label the section clearly: **"Real-time quotes and paper trading only — real stocks cannot be bought or sold in this app."**
+5. Do NOT add any real buy, sell, or order button for stocks. Buying or selling real stocks needs a licensed broker, and this app does not have one. Do not pretend otherwise anywhere in the app.
+
+### 5. Honesty rules — these apply to every screen in the app
+
+1. Demo balances are labelled **"Demo"** until a real wallet is connected. This folds in the earlier demo-labels prompt: a banner under the portfolio total that reads **"Demo balances — live prices, simulated holdings"**, and the words **"Demo balance"** next to each balance on the wallet / receive screen. The labels must be visible on the phone layout, not hidden behind a menu.
+2. AGW's price is labelled as app-assigned, not a market price. Next to every AGW price, show: **"AGW price is assigned by the app and pegged to ETH — AGW has no real market."** AGW is about a quarter of the demo portfolio total, so this label matters.
+3. No simulated trade may ever be shown as executed on-chain. A paper trade says "Paper trade" and never says "confirmed on-chain", "settled", or "executed" without the word "Paper" in front of it.
+4. Every number in the app must say whether it is live, demo, or app-assigned. Live prices say "Live". Demo balances say "Demo". AGW's price says "App-assigned". If a number's source is unknown, label it "Unverified" instead of guessing.
+5. The "2.0000 BTC Attested" proof-of-reserve line and the ETH locked line must keep their exact wording, and must not be changed to imply real on-chain reserves until a real reserve is actually verified. If the reserve is not verified, add the words **"Unverified"** next to it.
+6. Do not change any prices, holdings, totals, trade signals, or the CoinGecko feed. Do not add, remove, or move any coins. Do not connect any real wallet. Do not enable live trading.
+
+### 6. AGW as a wrapped token — backed by locked BTC and ETH
+
+1. AGW (Alpha Genesis Wrapped) is a wrapped token. Its design: a customer locks real BTC and/or real ETH into the app's vault, and the app mints AGW as a redeemable claim on those locked coins. Burning AGW unlocks and returns the underlying coins. AGW is a claim on locked coins, not the coins themselves.
+2. AGW's value comes from the vault, not from a market price and not from ETH's price. If the vault holds X BTC and Y ETH and S AGW exist in total, then 1 AGW is worth (X BTC + Y ETH) divided by S — its share of the vault. Show this vault math on the AGW screen: how much BTC and ETH is locked, how many AGW exist, and what one AGW is worth.
+3. Mint AGW only when real coins are actually locked and verified. Never mint AGW from nothing. Never mint AGW against demo balances. Until real BTC or ETH is locked in a real vault, AGW keeps the app-assigned label from section 5, rule 2, and the wrap screen must say: **"No real reserves locked yet — AGW is a demo token until then."**
+4. Add a Wrap / Unwrap screen: lock BTC or ETH and receive AGW; burn AGW and receive the underlying coins back. Every wrap and unwrap must show the exact amounts, the fee if any, and whether it is real or simulated. Simulated wraps are labelled "Paper" and never shown as on-chain.
+5. The vault must show proof-of-reserve: the locked BTC and ETH balances, with a link or address the owner can check on a public block explorer (blockstream.info for BTC, etherscan.io for ETH). If the reserve cannot be verified, label it **"Unverified"** — do not show it as attested.
+
+### 7. New logos — Alpha Genesis logo and AGW token logo (5D)
+
+Use the attached PNG logo files. They are in the 5D layered-glass aurora style that matches the app:
+
+1. Use `alpha-genesis-logo.png` as the app's main logo — on the landing screen header and anywhere the full logo is shown.
+2. Use `alpha-genesis-app-icon-512.png` (with `alpha-genesis-app-icon-192.png` as the small size) as the app icon: the PWA / install icon and the app header mark. It is the glass hexagon with the A, cropped square with no text.
+3. Use `agw-token-icon-512.png` (with `agw-token-icon-192.png` as the small size) as the AGW coin icon everywhere AGW appears: the markets table AGW row, the portfolio holdings list, the order ticket, and the AGW Wrap screen. It replaces the small generic AGW mark.
+4. Keep the old hexagonal A mark only as a fallback if a new file fails to load. Do not mix old and new logos on the same screen.
+
+### 8. Self-healing Ops AI — the App Doctor that does the IT
+
+1. Add an Ops AI, called the App Doctor, that watches the whole app and keeps it running properly. It does the IT work: it checks the app's health on its own, finds problems, fixes the routine ones, and tells the owner about the rest in plain language. It does NOT make the app bug-free — no app is — it finds problems early and fixes what it safely can.
+2. Give the App Doctor its own Ops screen, reachable from the main menu, that shows:
+   - Health status in plain words: price feed, wallet connection, bot state, and each screen's status ("Working" or "Needs attention" with the reason).
+   - Issues found, fixes applied, and issues that need the owner — three separate lists, newest first.
+   - Every fix logged with what was wrong, what changed, and when, so any fix can be reviewed and undone.
+3. The App Doctor must cross-check numbers for consistency and flag anything that does not add up, instead of showing it silently. Example from the live app, 2026-11-25: the paper-trade ticket showed a limit price of $94,250 while BTC was trading near $60,811 and the loaded setup said $60,814.34. A ticket must never show a limit price far from the live price and the loaded setup without a warning. When the App Doctor finds a stale default, a wrong total, or a number that disagrees with the live price, it corrects the field to the live value or marks it clearly as stale, and logs the fix.
+4. The App Doctor must find duplicate files and duplicate code in the app: the same file in two places, the same component written twice, the same helper in two files. It lists every duplicate it finds on the Ops screen, and it may merge or remove a duplicate only when one copy is safe to keep and the other is provably identical or unused — and it logs exactly what it removed and what it kept. It never deletes the only copy of anything, never deletes user data, wallet keys, or settings, and never deletes a file it cannot prove is a duplicate.
+5. The App Doctor fixes routine problems on its own: stale cached prices, a feed that stopped ticking (retry the connection and say so), a broken link or missing image (use the fallback and log it), a missing "Demo" / "Live" / "App-assigned" label (add the right label), and a screen that fails to load (show the error and the next step). Every automatic fix is logged on the Ops screen.
+6. Problems the App Doctor cannot fix safely go on the "Needs you" list with a plain-language explanation of what is wrong and what the owner should do. It never guesses, never hides a problem, and never shows a fake success message.
+7. Safety rules the App Doctor must never break:
+   - Never place, change, or cancel a trade, and never touch the live-trading switch.
+   - Never move, send, or touch real money, real coins, or a real wallet.
+   - Never change a price, a holding, or a total except to correct a proven stale or inconsistent value, and log it when it does.
+   - Never delete user data, settings, or keys.
+   - Every fix is reversible from the Ops log: each entry has an "Undo" that restores what was there before.
+8. The App Doctor reports in plain language, through the shared AI assistant: "I found X, I fixed it by doing Y" or "I found X and I need you to decide".
+
+### 9. Futuristic, top-of-the-line design
+
+1. Rebuild the app's look around one visual identity: deep-space dark with layered glass and aurora light, matching the 5D glass-hexagon logo already in the app. The app and the logo must look like they belong together.
+2. Panels and cards: frosted glass — translucent dark panels with a soft edge glow and a thin light border, floating over the dark background. No flat grey boxes, no harsh white cards.
+3. Colour: keep the dark background. Accent colours: aurora teal and green for gains and live status, warm amber for warnings, red only for losses and sell signals, and a violet-blue aurora gradient for headers and the logo area. Never use colour alone to mean something — every colour signal also has a word next to it ("Live", "Demo", "SELL").
+4. Numbers must be top of the line: large, crisp, high-contrast figures with tabular numerals so prices line up; live prices flash green on a rise and red on a fall, with the time of the last tick next to them; totals and balances big enough to read at a glance on the phone.
+5. Motion: smooth and fast everywhere — screens slide in, numbers tick instead of jumping, buttons respond instantly with a soft press effect, charts draw smoothly. No jerky jumps, no blank screens while loading — show a shimmer or skeleton of the layout instead.
+6. Charts: sleek line and candlestick charts with a soft gradient fill under the line, glowing markers for the current price, and clear gridlines that do not fight the numbers.
+7. Layout: clean and uncluttered on the phone — one clear action per screen, generous spacing, thumb-friendly buttons at the bottom, headers that stay readable, and no overlapping text. Every screen must look right at phone width.
+8. Live status must be visible at a glance: a small glowing dot next to "Live" when the feed is ticking, and the Demo / App-assigned labels from section 5 stay visible and styled to match — never hidden, never greyed out to the point of unreadable.
+9. Keep everything that already works exactly as it is: do not change any prices, holdings, totals, signals, buttons, or labels. This is a visual rebuild only — the numbers, the honesty labels, and the layout of every screen stay the same unless this section says otherwise.
+10. Performance is part of the look: the app must open fast, scroll smoothly, and never stutter on the phone. If an animation slows the app down, remove the animation and keep the speed.
+
+11. The main trading screen follows the layout of the Bitunix trading screen in the reference ad — dark screen, pair header, chart, Buy / Long and Sell / Short buttons — but built better, fancier, and more up to date than Bitunix:
+    - Pair header at the top: the coin pair in large type (for example BTCUSDT) with the coin name under it, the live price as the biggest number on the screen, and the 24h change as a coloured pill (green for up, red for down) with the word "Live" and the last-tick time next to it.
+    - Tabs under the header: Chart / Info / Data / News — swipeable, with the active tab underlined in aurora teal.
+    - Chart toolbar: timeframe chips (1m, 5m, 15m, 1h, 4h, 1d) as tappable pills, plus chart tools (indicators, drawing, refresh, settings) as clean icons.
+    - Chart: candlesticks with volume bars underneath, moving-average lines, a glowing line marking the current price, and the price ladder on the right edge. Smooth drawing, numbers tick instead of jumping.
+    - Order book strip: a slim live depth view beside or under the chart showing bids and asks with depth bars, so a customer sees what is waiting to buy and sell before placing an order.
+    - AI insight strip under the chart: one plain-language line from the Signals AI (for example "RSI 77 — overbought, SELL signal at 76/100") with a link to the full explanation. This is the part Bitunix does not have.
+    - Bottom action bar: two big thumb-friendly buttons — green "Buy / Long" and red "Sell / Short" — with a soft press effect and a glow on the active side. Tapping one opens the order ticket with the live price already filled in (never a stale price — the App Doctor rule from section 8 applies).
+12. Fancier and more up to date than the reference — the Alpha Genesis polish on top of that layout:
+    - Aurora glass everywhere: frosted-glass panels with a soft aurora glow at the edges, a violet-blue aurora gradient behind the header, and the 5D glass-hexagon logo mark in the header.
+    - Animated price: the live price flashes green on a rise and red on a fall, with a small tick animation; the change pill pulses softly while the feed is live.
+    - Profit / loss result card: after a paper trade closes, show a glass result card with the real paper result in large type — but it must always say "Paper trade" and show losses as honestly as wins. Never copy the ad's trick of showing only a big green profit number — a paper result is a paper result, win or lose, and the card says so.
+    - Modern touches: swipe between coins, pull-to-refresh on the chart, shimmer skeletons while data loads (never a blank screen), true-black background for OLED screens, and large thumb-reach controls at the bottom.
+13. Everything in this trading-screen rebuild stays honest under section 5: live prices say "Live", demo balances say "Demo", AGW says "App-assigned", paper trades say "Paper trade", and no result is ever shown as real money or on-chain until it is.
+14. Performance still rules: the trading screen must open fast and scroll smoothly on the phone. If any glow or animation slows it down, remove the animation and keep the speed.
+
+15. Floating glass dashboard cards (RapidWombat style): the trading screen is a set of floating frosted-glass cards on a deep dark background with faint network-node lines behind them. Each card has a soft edge glow and a gentle drop shadow, so the cards look like they float instead of sitting flat. The candlestick chart is the biggest hero card in the centre, with smaller cards around it — order book / depth, AI insight, portfolio summary, price alerts, market news — each card with a clear title and one job.
+16. Clean dashboard organisation (Hercules CRM style): a summary strip at the top shows the portfolio value over time as one smooth line chart, like an "open pipeline value" chart, with the total in large type. Panels are grouped so the eye goes price, then chart, then action — pair header, hero chart card, then the Buy / Long and Sell / Short buttons. Nothing overlaps, nothing is crowded, and every number has a label next to it.
+17. The candlestick graph is the hero and must look top of the line: big crisp candles with volume bars underneath, moving-average lines, a glowing line marking the current price, the price ladder on the right edge, and timeframe chips (1m, 5m, 15m, 1h, 4h, 1d) across the top of the card. Candles draw and tick smoothly, never jumping, and the chart keeps the aurora-glass look — gradient fill under the line view, glowing current-price marker, gridlines that stay quiet behind the candles.
+
+### 10. Full trading-platform features — everything a stock market and trading platform has
+
+1. Add the standard features every full trading platform has, on top of what sections 1–9 already build. These are paper-first like everything else: they run on the demo ledger and live prices until live trading is gated on under section 2.
+2. Advanced order types on the order ticket, beyond the basic buy/sell and limit order: stop-limit, trailing stop, OCO (one-cancels-the-other), and time-in-force choices (good-til-cancelled, immediate-or-cancel, fill-or-kill). Each one must be explained in plain language by the Signals AI before it runs.
+3. Order book and market depth: show the live buy and sell orders (bids and asks) with depth for each coin and stock, so a customer can see how much is waiting to buy or sell at each price before placing an order.
+4. Price alerts: a customer can set an alert on any coin or stock ("tell me when BTC passes $65,000") and the app notifies them in the app when it happens. Alerts never place a trade on their own.
+5. Market news: a news feed inside the app with the latest market and coin news, each item labelled with its source and time, so the customer can read what is moving the market without leaving the app.
+6. Strategy backtesting: let the customer test a bot or signal setup against past prices before running it — "if this bot had run for the last 30 days, what would it have done?" — shown in paper numbers only, labelled as a test of the past, not a promise about the future.
+7. Portfolio analytics and history: a full history of every paper trade, a profit-and-loss view over time, and simple risk numbers (best and worst day, biggest drop from a peak). A customer can export their trade history as a file.
+8. Keep the honest limits: real stock buying and selling stays out (needs a licensed broker, section 4), real money stays behind the triple gate (section 2), and margin, futures, and options are NOT added — they need leverage, licensing, and risk controls this app does not have. If the owner wants them later, they are a separate decision, not part of this build.
+9. Modern codebase: the app's files must be organised the modern way — one component per file, services for prices, trades, and wallet data kept separate from screens, and no duplicate files. The App Doctor (section 8) checks this and flags any duplicate it finds.
+
+### 11. How to verify when the builder is done
+
+1. Load the Diagnostics screen: it shows the price feed status, wallet status, and bot state in plain words.
+2. Turn one bot on in paper mode and confirm its trades are labelled "Paper trade".
+3. Open the Interledger Trading Zone and confirm all seven coins, one order ticket, the cash-out view, and the simulated cash-out notice are there.
+4. Open the Stocks section and confirm live quotes show with times, charts, watchlist and top movers are there, paper trades are labelled "Paper trade", and there is no real buy or sell button for stocks.
+5. Load the portfolio screen on the phone layout and confirm the "Demo balances" banner and the AGW app-assigned label both show.
+6. Open the AGW Wrap screen and confirm it shows the vault math (BTC and ETH locked, AGW in existence, value of one AGW), the wrap / unwrap controls, and the "No real reserves locked yet" notice.
+7. Confirm the new logos show: the full Alpha Genesis logo on the landing screen, the glass-hexagon app icon in the header / install icon, and the AGW coin icon on the AGW row in the markets table.
+8. Turn on the arbitrage scanner in paper mode and confirm it shows a price gap, the fees on both sides, and the after-fee result — including gaps that lose money after fees.
+9. Open the Ops screen and confirm it shows health status, the issues list, the fixes log with Undo, and the "Needs you" list. Confirm the order ticket's limit price matches the live BTC price and the loaded setup, and confirm no duplicate-file warning is showing for files that are actually in use.
+10. Check the new look on the phone: glass panels with aurora accents, crisp large numbers, smooth motion, charts with gradient fill, and the Demo / Live / App-assigned labels still clearly visible on every screen. Open the trading screen and confirm the Bitunix-style layout is there — pair header with big live price, Chart / Info / Data / News tabs, timeframe chips, candlesticks with volume, the AI insight strip under the chart, and the green Buy / Long and red Sell / Short buttons at the bottom — with the aurora-glass polish on top. Confirm the candlestick chart is the big floating glass hero card in the centre, with smaller floating cards around it (order book, AI insight, portfolio summary, alerts, news) and the portfolio-value line chart in the summary strip at the top. Confirm nothing overlaps and the app still feels fast.
+11. Check the new trading-platform features: an advanced order on the ticket, the order book, a price alert firing in the app, the news feed, a backtest result labelled as a test of the past, and the trade-history export. Confirm margin, futures, and options are nowhere in the app.
+
+## PASTE ABOVE THIS LINE
+
+---
+
+## Notes for Travis (not part of the prompt)
+
+- Nothing in this pack connects a real wallet, exchange, broker, or bank rail, and nothing enables live trading. Those are all separate steps that need your say-so and, for API keys, AI Studio Secrets.
+- Real money (added 2026-11-25): the pack now builds the live-trading wiring in from the start — real order execution, real balances, real fees — but live trading cannot run until you connect a real exchange account, put its API keys in Secrets, and flip the live switch yourself. The builder cannot create an account, keys, or funds. Prove the bots in paper mode first, and only enable live with small amounts you can afford to lose.
+- The demo-balances label from the earlier prompt (`Alpha-Genesis-Demo-Balances-Label-Prompt.md`) is folded into section 5, rule 1, so you only paste one prompt.
+- AGW's wrapped-token design (section 6) was added 2026-11-25 from Travis's own words: AGW wraps BTC and ETH. How wrapping really works: the real coins are locked in a vault and AGW is minted as a redeemable claim on them — holding AGW is owning a share of the vault, and burning AGW returns the underlying coins. So one AGW is worth its share of the locked basket, not the full price of a Bitcoin and not the full price of an Ether. No real coins are locked yet, so AGW stays app-assigned/demo until a real vault exists.
+- New 5D logos (section 7) added 2026-11-25: `alpha-genesis-logo.png` (full logo), `alpha-genesis-app-icon-512.png` / `-192.png` (glass-hexagon app icon), `agw-token-icon-512.png` / `-192.png` (AGW coin). The pack now tells the builder to swap them in. Attach the three 512/full PNGs when pasting the prompt.
+- Arbitrage scanner bot (section 2, rule 7) added 2026-11-25: Travis wants the bots 1000× better than the "Intellectium Trades" Facebook ad for automated arbitrage trading. The pack adds a cross-exchange gap scanner that shows the gap, both fees, and the after-fee result in paper mode — most gaps lose money after fees and the bot must say so.
+- Stock market (section 4) expanded 2026-11-25: full Stocks section with real-time data — live quotes with times, charts, a watchlist, top movers, and paper trading for stocks. Real stock buying and selling stays out: it needs a licensed broker.
+- The block-explorer check is still the decider for whether any balance is ever real: paste the app's BTC address into blockstream.info, ETH into etherscan.io, and compare.
+- Self-healing Ops AI (section 8) added 2026-11-25 evening: Travis wants the app built better with an AI that fixes issues, removes duplicate files, and does all the IT to keep the app running. The App Doctor watches health, cross-checks numbers, finds duplicates, fixes routine problems, and logs every fix with Undo — but it never trades, never touches real money, and never deletes user data or keys. The example it is built to catch: the paper-trade ticket showing a $94,250 limit price while BTC was near $60,811.
+- Futuristic design (section 9) added 2026-11-25 evening: Travis wants the app to look futuristic and top of the line. The design spec rebuilds the look around deep-space dark with aurora glass to match the 5D logo — glass panels, glowing live indicators, crisp numbers, smooth motion — visual only, no numbers, signals, or labels change.
+- Bitunix-style trading screen (section 9, rules 11–14) added 2026-11-26: Travis sent a Bitunix Instagram ad and wants Alpha Genesis to look like it — "but more better", "more fancy", "more up to date". The pack now specifies that layout (pair header with big live price, Chart / Info / Data / News tabs, timeframe chips, candlestick chart with volume, Buy / Long and Sell / Short buttons) with Alpha Genesis polish on top: aurora glass, animated price ticks, an AI insight strip under the chart, swipe between coins, and a paper-result card that shows losses as honestly as wins. Then (section 9, rules 15–17) he sent two more ads — RapidWombat's floating glass dashboard cards and Hercules's clean CRM dashboard — and wants it like that with the candlestick graph: the trading screen is now a set of floating frosted-glass cards on a dark background with faint network lines, the candlestick chart as the big hero card in the centre, smaller cards around it, and a portfolio-value line chart in a summary strip at the top. Honest flags about the Bitunix ad itself, checked 2026-11-26: Bitunix is a real exchange (founded 2021) but it does NOT serve Canada — Canada is on its restricted list, so the ad's "Install now" would not work for Travis in Edmonton. The "1,024 USDT" is a bonus-credit ceiling, not cash — the bonus itself cannot be withdrawn, only profits made with it. The "+$312.8 PROFIT" is one cherry-picked win screenshot, not a promise. Bitunix holds no full trading licence anywhere, and France's regulator blacklisted it in March 2025.
+- Full trading-platform features (section 10) added 2026-11-25 evening: Travis asked whether the app has every feature a stock market and trading platform would have. It did not, so the pack now adds advanced order types, order book depth, price alerts, market news, backtesting, and portfolio analytics with trade-history export — all paper-first, in the futuristic look, with a modern organised codebase. Margin, futures, and options are deliberately left out: they need leverage, licensing, and risk controls the app does not have.

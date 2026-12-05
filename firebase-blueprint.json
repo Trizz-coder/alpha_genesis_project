@@ -1,0 +1,298 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Owner-only Firebase Auth user profile containing isolated PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 256
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPortfolio": {
+      "title": "UserPortfolio",
+      "description": "Persisted multi-chain balances, AMM pools, staking, lending, governance, deployed assets, and recent activity.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fiatUsdBalance": {
+          "type": "number"
+        },
+        "balances": {
+          "type": "object"
+        },
+        "assetNotes": {
+          "type": "object",
+          "description": "Optional per-asset user notes or descriptions keyed by supported crypto symbol (max 280 chars each)."
+        },
+        "pools": {
+          "type": "array"
+        },
+        "staking": {
+          "type": "array"
+        },
+        "collateral": {
+          "type": "array"
+        },
+        "debt": {
+          "type": "array"
+        },
+        "proposals": {
+          "type": "array"
+        },
+        "deployedAssets": {
+          "type": "array"
+        },
+        "activity": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "fiatUsdBalance",
+        "balances",
+        "pools",
+        "staking",
+        "collateral",
+        "debt",
+        "proposals",
+        "deployedAssets",
+        "activity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TradeOrder": {
+      "title": "TradeOrder",
+      "description": "Executed spot or limit order from the Quantitative Execution Ticket.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "enum": ["BTC", "ETH", "SOL", "DOT", "ATOM", "USDC", "AGW"],
+          "minLength": 2,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "side": {
+          "type": "string",
+          "enum": ["BUY", "SELL"],
+          "minLength": 3,
+          "maxLength": 4
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "limitPrice": {
+          "type": "number"
+        },
+        "stopLossPrice": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["EXECUTED"],
+          "minLength": 8,
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "symbol",
+        "side",
+        "quantity",
+        "limitPrice",
+        "stopLossPrice",
+        "status",
+        "createdAt"
+      ]
+    },
+    "CashOutJob": {
+      "title": "CashOutJob",
+      "description": "Resumable Kraken CAD cash-out job linking device wallet send, Kraken sell/FX legs, and bank withdrawal.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "asset": {
+          "type": "string",
+          "enum": ["BTC", "ETH", "SOL", "DOT", "ATOM"],
+          "minLength": 3,
+          "maxLength": 4
+        },
+        "amount": {
+          "type": "number"
+        },
+        "withdrawMethod": {
+          "type": "string",
+          "enum": ["interac", "eft"],
+          "minLength": 3,
+          "maxLength": 7
+        },
+        "apiWithdrawal": {
+          "type": "boolean"
+        },
+        "withdrawKeyName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "step": {
+          "type": "string",
+          "enum": [
+            "awaiting_wallet_send",
+            "deposit_pending",
+            "selling",
+            "fx_pending",
+            "awaiting_withdraw",
+            "withdraw_pending",
+            "done",
+            "failed"
+          ],
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "quote": {
+          "type": "object"
+        },
+        "depositAddress": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "depositMethod": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "walletTxHash": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sellOrderId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fxOrderId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "cadReceived": {
+          "type": "number"
+        },
+        "withdrawRefId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "failure": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "receipts": {
+          "type": "array"
+        },
+        "jobCreatedAt": {
+          "type": "number"
+        },
+        "jobUpdatedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "asset",
+        "amount",
+        "withdrawMethod",
+        "apiWithdrawal",
+        "step",
+        "quote",
+        "receipts",
+        "jobCreatedAt",
+        "jobUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/profile": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only PII profile record synchronized after Google Sign-In."
+    },
+    "/users/{userId}/portfolios/{portfolioId}": {
+      "schema": { "$ref": "#/entities/UserPortfolio" },
+      "description": "Owner-only persisted multi-chain portfolio state using native Firestore maps and bounded lists."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/TradeOrder" },
+      "description": "Owner-only immutable trade execution log from the spot/limit order ticket."
+    },
+    "/users/{userId}/cashoutJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/CashOutJob" },
+      "description": "Owner-only resumable Kraken CAD cash-out jobs with terminal-state locking."
+    }
+  }
+}

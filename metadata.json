@@ -1,0 +1,6 @@
+{
+  "name": "Alpha Genesis Wrapper Studio",
+  "description": "Interactive EVM vault workbench, state inspector, and security analyzer for the AlphaGenesisWrapper ERC-20 multi-asset wrapper contract.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

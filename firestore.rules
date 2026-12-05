@@ -1,0 +1,404 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isValidListOfMaps(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 256
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBalancesMap(balances) {
+      return balances is map
+        && balances.keys().hasAll(['BTC', 'ETH', 'SOL', 'DOT', 'ATOM', 'USDC', 'AGW'])
+        && balances.keys().hasOnly(['BTC', 'ETH', 'SOL', 'DOT', 'ATOM', 'USDC', 'AGW'])
+        && balances.BTC is number && balances.BTC >= 0
+        && balances.ETH is number && balances.ETH >= 0
+        && balances.SOL is number && balances.SOL >= 0
+        && balances.DOT is number && balances.DOT >= 0
+        && balances.ATOM is number && balances.ATOM >= 0
+        && balances.USDC is number && balances.USDC >= 0
+        && balances.AGW is number && balances.AGW >= 0;
+    }
+
+    function isValidAssetNoteValue(notes, sym) {
+      return !(sym in notes) || (notes[sym] is string && notes[sym].size() <= 280);
+    }
+
+    function isValidAssetNotesMap(notes) {
+      return notes is map
+        && notes.keys().hasOnly(['BTC', 'ETH', 'SOL', 'DOT', 'ATOM', 'USDC', 'AGW'])
+        && isValidAssetNoteValue(notes, 'BTC')
+        && isValidAssetNoteValue(notes, 'ETH')
+        && isValidAssetNoteValue(notes, 'SOL')
+        && isValidAssetNoteValue(notes, 'DOT')
+        && isValidAssetNoteValue(notes, 'ATOM')
+        && isValidAssetNoteValue(notes, 'USDC')
+        && isValidAssetNoteValue(notes, 'AGW');
+    }
+
+    function isValidUserPortfolio(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'fiatUsdBalance',
+          'balances',
+          'pools',
+          'staking',
+          'collateral',
+          'debt',
+          'proposals',
+          'deployedAssets',
+          'activity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'fiatUsdBalance',
+          'balances',
+          'assetNotes',
+          'pools',
+          'staking',
+          'collateral',
+          'debt',
+          'proposals',
+          'deployedAssets',
+          'activity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.fiatUsdBalance is number && data.fiatUsdBalance >= 0
+        && isValidBalancesMap(data.balances)
+        && (!('assetNotes' in data) || isValidAssetNotesMap(data.assetNotes))
+        && isValidListOfMaps(data.pools, 25)
+        && isValidListOfMaps(data.staking, 25)
+        && isValidListOfMaps(data.collateral, 25)
+        && isValidListOfMaps(data.debt, 25)
+        && isValidListOfMaps(data.proposals, 25)
+        && isValidListOfMaps(data.deployedAssets, 50)
+        && isValidListOfMaps(data.activity, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTradeOrder(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'symbol',
+          'side',
+          'quantity',
+          'limitPrice',
+          'stopLossPrice',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'symbol',
+          'side',
+          'quantity',
+          'limitPrice',
+          'stopLossPrice',
+          'status',
+          'createdAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.symbol is string && data.symbol.size() >= 2 && data.symbol.size() <= 10
+        && data.symbol in ['BTC', 'ETH', 'SOL', 'DOT', 'ATOM', 'USDC', 'AGW']
+        && data.side is string && data.side.size() >= 3 && data.side.size() <= 4
+        && data.side in ['BUY', 'SELL']
+        && data.quantity is number && data.quantity > 0
+        && data.limitPrice is number && data.limitPrice > 0
+        && data.stopLossPrice is number && data.stopLossPrice >= 0
+        && data.status is string && data.status.size() == 8 && data.status == 'EXECUTED'
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Connection Health Check Probe
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // 5. User Private Profile (PII Isolated)
+    match /users/{userId}/private/profile {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserPrivateProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserPrivateProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 6. User Multi-Chain Portfolio State
+    match /users/{userId}/portfolios/{portfolioId} {
+      allow get: if isValidId(userId) && isValidId(portfolioId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(portfolioId)
+        && isVerifiedOwner(userId)
+        && isValidUserPortfolio(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(portfolioId)
+        && isVerifiedOwner(userId)
+        && isValidUserPortfolio(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fiatUsdBalance',
+          'balances',
+          'assetNotes',
+          'pools',
+          'staking',
+          'collateral',
+          'debt',
+          'proposals',
+          'deployedAssets',
+          'activity',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(portfolioId) && isVerifiedOwner(userId);
+    }
+
+    // 7. User Executed Trade Orders (Immutable Append-Only)
+    match /users/{userId}/orders/{orderId} {
+      allow get: if isValidId(userId) && isValidId(orderId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(orderId)
+        && isVerifiedOwner(userId)
+        && isValidTradeOrder(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    function isValidCashOutQuote(q) {
+      return q is map
+        && q.keys().hasAll([
+          'asset',
+          'amount',
+          'priceCad',
+          'grossCad',
+          'tradeFeeCad',
+          'fxFeeCad',
+          'withdrawFeeCad',
+          'netCad',
+          'withdrawMethod',
+          'eta',
+          'feesAreEstimates',
+          'quotedAt',
+          'route'
+        ])
+        && q.keys().hasOnly([
+          'asset',
+          'amount',
+          'priceCad',
+          'grossCad',
+          'tradeFeeCad',
+          'fxFeeCad',
+          'withdrawFeeCad',
+          'netCad',
+          'withdrawMethod',
+          'eta',
+          'feesAreEstimates',
+          'quotedAt',
+          'route'
+        ])
+        && q.asset is string && q.asset.size() >= 3 && q.asset.size() <= 4
+        && q.asset in ['BTC', 'ETH', 'SOL', 'DOT', 'ATOM']
+        && q.amount is number && q.amount > 0
+        && q.priceCad is number && q.priceCad > 0
+        && q.grossCad is number && q.grossCad >= 0
+        && q.tradeFeeCad is number && q.tradeFeeCad >= 0
+        && q.fxFeeCad is number && q.fxFeeCad >= 0
+        && q.withdrawFeeCad is number && q.withdrawFeeCad >= 0
+        && q.netCad is number && q.netCad >= 0
+        && q.withdrawMethod is string && q.withdrawMethod.size() >= 3 && q.withdrawMethod.size() <= 7
+        && q.withdrawMethod in ['interac', 'eft']
+        && q.eta is string && q.eta.size() >= 1 && q.eta.size() <= 120
+        && q.feesAreEstimates is bool
+        && q.quotedAt is number && q.quotedAt > 0
+        && q.route is string && q.route.size() >= 1 && q.route.size() <= 120;
+    }
+
+    function isValidCashOutJob(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'asset',
+          'amount',
+          'withdrawMethod',
+          'apiWithdrawal',
+          'step',
+          'quote',
+          'receipts',
+          'jobCreatedAt',
+          'jobUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'asset',
+          'amount',
+          'withdrawMethod',
+          'apiWithdrawal',
+          'withdrawKeyName',
+          'step',
+          'quote',
+          'depositAddress',
+          'depositMethod',
+          'walletTxHash',
+          'sellOrderId',
+          'fxOrderId',
+          'cadReceived',
+          'withdrawRefId',
+          'failure',
+          'receipts',
+          'jobCreatedAt',
+          'jobUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.asset is string && data.asset.size() >= 3 && data.asset.size() <= 4
+        && data.asset in ['BTC', 'ETH', 'SOL', 'DOT', 'ATOM']
+        && data.amount is number && data.amount > 0
+        && data.withdrawMethod is string && data.withdrawMethod.size() >= 3 && data.withdrawMethod.size() <= 7
+        && data.withdrawMethod in ['interac', 'eft']
+        && data.apiWithdrawal is bool
+        && (!('withdrawKeyName' in data) || (data.withdrawKeyName is string && data.withdrawKeyName.size() <= 120))
+        && data.step is string && data.step.size() >= 4 && data.step.size() <= 20
+        && data.step in [
+          'awaiting_wallet_send',
+          'deposit_pending',
+          'selling',
+          'fx_pending',
+          'awaiting_withdraw',
+          'withdraw_pending',
+          'done',
+          'failed'
+        ]
+        && isValidCashOutQuote(data.quote)
+        && (!('depositAddress' in data) || (data.depositAddress is string && data.depositAddress.size() <= 200))
+        && (!('depositMethod' in data) || (data.depositMethod is string && data.depositMethod.size() <= 100))
+        && (!('walletTxHash' in data) || (data.walletTxHash is string && data.walletTxHash.size() <= 200))
+        && (!('sellOrderId' in data) || (data.sellOrderId is string && data.sellOrderId.size() <= 120))
+        && (!('fxOrderId' in data) || (data.fxOrderId is string && data.fxOrderId.size() <= 120))
+        && (!('cadReceived' in data) || (data.cadReceived is number && data.cadReceived >= 0))
+        && (!('withdrawRefId' in data) || (data.withdrawRefId is string && data.withdrawRefId.size() <= 120))
+        && (!('failure' in data) || (data.failure is string && data.failure.size() <= 500))
+        && isValidListOfMaps(data.receipts, 50)
+        && data.jobCreatedAt is number && data.jobCreatedAt > 0
+        && data.jobUpdatedAt is number && data.jobUpdatedAt > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 8. User Resumable Cash-Out Jobs (Terminal-State Locked)
+    match /users/{userId}/cashoutJobs/{jobId} {
+      allow get: if isValidId(userId) && isValidId(jobId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(jobId)
+        && isVerifiedOwner(userId)
+        && isValidCashOutJob(incoming())
+        && incoming().id == jobId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(jobId)
+        && isVerifiedOwner(userId)
+        && isValidCashOutJob(incoming())
+        && !(existing().step in ['done', 'failed'])
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().asset == existing().asset
+        && incoming().amount == existing().amount
+        && incoming().withdrawMethod == existing().withdrawMethod
+        && incoming().apiWithdrawal == existing().apiWithdrawal
+        && incoming().quote == existing().quote
+        && incoming().jobCreatedAt == existing().jobCreatedAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'step',
+          'walletTxHash',
+          'sellOrderId',
+          'fxOrderId',
+          'cadReceived',
+          'withdrawRefId',
+          'failure',
+          'receipts',
+          'jobUpdatedAt',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}
