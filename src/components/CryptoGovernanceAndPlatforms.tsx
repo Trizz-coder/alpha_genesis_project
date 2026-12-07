@@ -22,6 +22,7 @@ import {
 } from '../platform/cryptoAdapters';
 import { AlphaGenesisLogo } from './AlphaGenesisLogo';
 import { ALPHA_TOKEN_REGISTRY, AlphaTokenTicker, TokenBadge } from './TokenBadges';
+import { fetchJson } from '../services/fetchJson';
 
 interface CryptoGovernanceAndPlatformsProps {
   mode: 'governance_launch' | 'platforms_sdk';
@@ -63,13 +64,10 @@ export const CryptoGovernanceAndPlatforms: React.FC<CryptoGovernanceAndPlatforms
   const handleFetchRpcTips = async () => {
     setLoadingTips(true);
     try {
-      const resp = await fetch('/api/crypto/rpc-tips');
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          tips?: { chain: string; metric: string; value: number; live: boolean; endpoint: string }[];
-        };
-        if (Array.isArray(data.tips)) setRpcTips(data.tips);
-      }
+      const data = await fetchJson<{
+        tips?: { chain: string; metric: string; value: number; live: boolean; endpoint: string }[];
+      }>('/api/crypto/rpc-tips');
+      if (Array.isArray(data.tips)) setRpcTips(data.tips);
     } catch {
       // ignore offline
     } finally {

@@ -59,6 +59,7 @@ import {
 import type { WalletAddresses } from './AlphaGenesisMultiChainWallet';
 import { TokenBadge } from './TokenBadges';
 import { downloadPortfolioSummaryPdf } from '../services/portfolioPdfReport';
+import { fetchJson } from '../services/fetchJson';
 
 interface CryptoWalletHubProps {
   cryptoState: CryptoAppState;
@@ -222,14 +223,11 @@ export const CryptoWalletHub: React.FC<CryptoWalletHubProps> = ({
       const payload = useInput ? { mnemonic: mnemonicInput } : { wordCount };
       let data: MultiChainDerivedWallet;
       try {
-        const resp = await fetch('/api/crypto/derive-multichain', {
+        data = await fetchJson<MultiChainDerivedWallet>('/api/crypto/derive-multichain', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-        const json = (await resp.json()) as MultiChainDerivedWallet & { error?: string };
-        if (!resp.ok) throw new Error(json.error || 'Derivation failed');
-        data = json;
       } catch {
         data = await deriveMultiChainAccounts(useInput ? mnemonicInput : undefined, wordCount);
       }
@@ -249,7 +247,7 @@ export const CryptoWalletHub: React.FC<CryptoWalletHubProps> = ({
     try {
       let res: CurveSignVerifyResult;
       try {
-        const resp = await fetch('/api/crypto/sign-verify', {
+        res = await fetchJson<CurveSignVerifyResult>('/api/crypto/sign-verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -258,9 +256,6 @@ export const CryptoWalletHub: React.FC<CryptoWalletHubProps> = ({
             message: signMessage,
           }),
         });
-        const json = (await resp.json()) as CurveSignVerifyResult & { error?: string };
-        if (!resp.ok) throw new Error(json.error || 'Signing failed');
-        res = json;
       } catch {
         res = await signAndVerifyMultiCurve({
           mnemonic: derivedWallet.mnemonic,

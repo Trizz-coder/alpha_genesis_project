@@ -19,6 +19,7 @@
 //    where `process` may not exist.
 
 import { alphaGenesisNetworkConfig } from '../engine/walletIdentity.ts';
+import { fetchJson } from '../services/fetchJson.ts';
 
 export { alphaGenesisNetworkConfig };
 
@@ -65,16 +66,22 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   }
 }
 
+async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetchJson<T>(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function jsonRpc(url: string, method: string): Promise<unknown> {
-  const res = await fetchWithTimeout(url, {
+  const data = await fetchJsonWithTimeout<{ result?: unknown; error?: { message?: string } }>(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] }),
   });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
-  const data = (await res.json()) as { result?: unknown; error?: { message?: string } };
   if (data.error) {
     throw new Error(data.error.message || 'JSON-RPC error');
   }
@@ -99,11 +106,9 @@ export async function queryChainTip(chain: ChainTipChain): Promise<string> {
       return `Solana Slot #${result}`;
     }
     if (chain === 'cosmos') {
-      const res = await fetchWithTimeout(
+      const data = await fetchJsonWithTimeout<{ block?: { header?: { height?: string } } }>(
         `${MULTI_CHAIN_RPC_CONFIG.cosmos.rest}/cosmos/base/tendermint/v1beta1/blocks/latest`,
       );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { block?: { header?: { height?: string } } };
       const height = data.block?.header?.height;
       if (!height) throw new Error('no height in response');
       return `Cosmos Block #${height}`;

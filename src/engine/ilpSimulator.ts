@@ -4,6 +4,7 @@ import {
   normalizeHex32,
   sha256HexBytes32,
 } from './substrateSimulator';
+import { fetchJson } from '../services/fetchJson';
 
 export interface IlpPreparePacket {
   amount: string;
@@ -314,7 +315,9 @@ export async function executeIlpPrepare(
   } | null = null;
 
   try {
-    const resp = await fetch('/api/ilp/prepare', {
+    serverResult = await fetchJson<{
+      result: { fulfillment?: string; data?: { txRef: string; settledAmount: string }; code?: string; message?: string };
+    }>('/api/ilp/prepare', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -325,11 +328,6 @@ export async function executeIlpPrepare(
         hardenedMode: next.hardenedMode,
       }),
     });
-    if (resp.ok) {
-      serverResult = (await resp.json()) as {
-        result: { fulfillment?: string; data?: { txRef: string; settledAmount: string }; code?: string; message?: string };
-      };
-    }
   } catch {
     serverResult = null;
   }

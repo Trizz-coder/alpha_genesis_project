@@ -36,6 +36,7 @@ import {
   explainOrderType,
 } from '../engine/tradingPlatformEngine';
 import { StreamStatus } from '../services/marketDataStream';
+import { fetchJson } from '../services/fetchJson';
 import type { PersistedTradeOrder } from '../services/firestoreSync';
 import type { WalletAddresses } from './AlphaGenesisMultiChainWallet';
 import { AlphaGenesisLogo } from './AlphaGenesisLogo';
@@ -241,26 +242,23 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
     const targetKey = `${sym}:${tf}`;
     setLoadingBars(true);
     try {
-      const resp = await fetch(`/api/crypto/bars/${encodeURIComponent(sym)}?tf=${encodeURIComponent(tf)}`);
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          source?: 'coinbase-candles' | 'reference-candles';
-          bars?: PriceBar[];
-        };
-        if (Array.isArray(data.bars) && data.bars.length > 0) {
-          const ts = new Date().toLocaleTimeString('en-US', { hour12: false });
-          const nextSource =
-            data.source === 'coinbase-candles' ? 'coinbase-candles' : 'reference-candles';
-          setBarsByKey((prev) => ({
-            ...prev,
-            [targetKey]: {
-              bars: data.bars!,
-              source: nextSource,
-              fetchedAt: ts,
-            },
-          }));
-          setLastGoodCandlesAt(ts);
-        }
+      const data = await fetchJson<{
+        source?: 'coinbase-candles' | 'reference-candles';
+        bars?: PriceBar[];
+      }>(`/api/crypto/bars/${encodeURIComponent(sym)}?tf=${encodeURIComponent(tf)}`);
+      if (Array.isArray(data.bars) && data.bars.length > 0) {
+        const ts = new Date().toLocaleTimeString('en-US', { hour12: false });
+        const nextSource =
+          data.source === 'coinbase-candles' ? 'coinbase-candles' : 'reference-candles';
+        setBarsByKey((prev) => ({
+          ...prev,
+          [targetKey]: {
+            bars: data.bars!,
+            source: nextSource,
+            fetchedAt: ts,
+          },
+        }));
+        setLastGoodCandlesAt(ts);
       }
     } catch {
       // Preserve last cached candles on outage — never clear chart state

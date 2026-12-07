@@ -18,6 +18,7 @@ import { alphaGenesisNetworkConfig } from '../engine/walletIdentity';
 import { ChainNetwork3D, type ChainConnectionState, type ChainNetworkNodeData } from '../three/ChainNetwork3D';
 import type { WalletAddresses } from './AlphaGenesisMultiChainWallet';
 import { TokenBadge } from './TokenBadges';
+import { fetchJson } from '../services/fetchJson';
 
 interface RpcTipEntry {
   chain: string;
@@ -119,22 +120,18 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
   const fetchZoneStatus = async () => {
     setLoadingZone(true);
     try {
-      const [zoneResp, tipsResp] = await Promise.all([
-        fetch('/api/zone/status'),
-        fetch('/api/crypto/rpc-tips').catch(() => null),
+      const [data, tipsData] = await Promise.all([
+        fetchJson<ZoneStatusResponse>('/api/zone/status').catch(() => null),
+        fetchJson<{ tips?: RpcTipEntry[] }>('/api/crypto/rpc-tips').catch(() => null),
       ]);
-      if (zoneResp.ok) {
-        const data = (await zoneResp.json()) as ZoneStatusResponse;
+      if (data) {
         setZoneStatus(data);
         if (data.hopConfig?.counterpartyAddress) {
           setHopRecipient(data.hopConfig.counterpartyAddress);
         }
       }
-      if (tipsResp && tipsResp.ok) {
-        const tipsData = (await tipsResp.json()) as { tips?: RpcTipEntry[] };
-        if (Array.isArray(tipsData.tips)) {
-          setRpcTips(tipsData.tips);
-        }
+      if (tipsData && Array.isArray(tipsData.tips)) {
+        setRpcTips(tipsData.tips);
       }
     } catch {
       // keep prior state cleanly
@@ -151,17 +148,16 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
     setProbingCustomRpc(true);
     setCustomProbeNote(null);
     try {
-      const resp = await fetch('/api/zone/probe', {
+      const data = await fetchJson<{
+        ok?: boolean;
+        error?: string;
+        probe?: TendermintProbeResult;
+      }>('/api/zone/probe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rpcUrl: customZoneRpc }),
       });
-      const data = (await resp.json()) as {
-        ok?: boolean;
-        error?: string;
-        probe?: TendermintProbeResult;
-      };
-      if (!resp.ok || !data.probe) {
+      if (!data.probe) {
         setCustomProbeNote({
           ok: false,
           text: data.error || 'Custom RPC probe failed.',
@@ -221,15 +217,14 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
       const qs = customZoneRpc.trim()
         ? `?rpcUrl=${encodeURIComponent(customZoneRpc.trim())}`
         : '';
-      const resp = await fetch(`/api/zone/balance/${encodeURIComponent(step5TargetAddress)}${qs}`);
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         ok?: boolean;
         amount?: string;
         denom?: string;
         allBalances?: Array<{ denom: string; amount: string }>;
         error?: string;
-      };
-      if (!resp.ok || !data.ok) {
+      }>(`/api/zone/balance/${encodeURIComponent(step5TargetAddress)}${qs}`);
+      if (!data.ok) {
         setStep5BalNote({
           ok: false,
           text: data.error || 'Unable to query Zone account balance.',
@@ -432,15 +427,7 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
     setTestingHop(true);
     setHopResult(null);
     try {
-      const resp = await fetch('/api/zone/hop-packet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: hopAmount,
-          counterpartyAddress: hopRecipient,
-        }),
-      });
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         ok?: boolean;
         txHash?: string;
         fromAddress?: string;
@@ -449,8 +436,15 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
         denom?: string;
         channelId?: string;
         error?: string;
-      };
-      if (resp.ok && data.ok) {
+      }>('/api/zone/hop-packet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: hopAmount,
+          counterpartyAddress: hopRecipient,
+        }),
+      });
+      if (data.ok) {
         setHopResult({
           ok: true,
           text: `Sent ${data.amount} ${data.denom} via ${data.channelId} to ${data.toAddress}. Tx: ${data.txHash}`,

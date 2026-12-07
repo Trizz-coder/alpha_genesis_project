@@ -12,6 +12,7 @@ import {
   saveStocksPaperState,
 } from '../engine/stocksPaperEngine';
 import { validateRpcTunnelUrl } from '../services/AlphaGenesisZoneHop';
+import { fetchJson } from '../services/fetchJson';
 
 const DEFAULT_RPC_ENDPOINT = import.meta.env.VITE_PARACHAIN_WS || 'ws://127.0.0.1:9944';
 const ZONE_PAPER_STOCK_FEE_USD = 0;
@@ -97,12 +98,12 @@ export const AlphaZoneTerminal: React.FC<AlphaZoneTerminalProps> = ({
   const fetchZoneStockQuotes = useCallback(async () => {
     setLoadingNvdaQuote(true);
     try {
-      const resp = await fetch('/api/stocks/quotes?force=0', {
-        headers: { Accept: 'application/json' },
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!resp.ok || !contentType.toLowerCase().includes('application/json')) return;
-      const data = (await resp.json()) as { fetchedAt?: string; quotes?: StockQuoteItem[] };
+      const data = await fetchJson<{ fetchedAt?: string; quotes?: StockQuoteItem[] }>(
+        '/api/stocks/quotes?force=0',
+        {
+          headers: { Accept: 'application/json' },
+        }
+      );
       if (Array.isArray(data.quotes)) {
         setLocalStockQuotes(data.quotes);
         setLocalStocksFetchedAt(data.fetchedAt || new Date().toISOString());

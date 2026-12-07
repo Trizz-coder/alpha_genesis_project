@@ -25,6 +25,7 @@ import {
 import type { BrainActionReceipt, BrainPlannedAction } from '../engine/aiBrainActions';
 import { ArbitrageAuditTool } from './ArbitrageAuditTool';
 import { postAiJson, sendAiChat } from '../services/aiChatClient';
+import { fetchJson } from '../services/fetchJson';
 
 export { sendAiChat };
 
@@ -334,21 +335,10 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
         ? new URL('/api/crypto/arbitrage', window.location.origin).toString()
         : '/api/crypto/arbitrage';
     try {
-      const resp = await fetch(endpointUrl, { headers: { Accept: 'application/json' } });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!contentType.toLowerCase().includes('application/json')) {
-        const msg = `HTTP ${resp.status} ${resp.statusText || 'Error'} from ${resp.url || endpointUrl}: expected JSON but received ${contentType || 'non-JSON response'}.`;
-        setArbError(msg);
-        onRecordErrorRef.current?.('Copilot Arbitrage Audit', msg);
-        return;
-      }
-      const data = (await resp.json()) as { fetchedAt?: string; rows?: ArbitrageScanRow[]; error?: string };
-      if (!resp.ok) {
-        const msg = data.error || `Arbitrage audit feed returned HTTP ${resp.status} from ${resp.url || endpointUrl}`;
-        setArbError(msg);
-        onRecordErrorRef.current?.('Copilot Arbitrage Audit', msg);
-        return;
-      }
+      const data = await fetchJson<{ fetchedAt?: string; rows?: ArbitrageScanRow[]; error?: string }>(
+        endpointUrl,
+        { headers: { Accept: 'application/json' } }
+      );
       setArbRows(Array.isArray(data.rows) ? data.rows : []);
       setArbFetchedAt(data.fetchedAt || new Date().toISOString());
     } catch (err) {

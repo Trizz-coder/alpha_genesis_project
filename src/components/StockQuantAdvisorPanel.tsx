@@ -31,6 +31,7 @@ import {
   type StockQuantAnalysis,
 } from '../engine/stockQuantEngine';
 import { postAiJson } from '../services/aiChatClient';
+import { fetchJson } from '../services/fetchJson';
 import {
   evaluateTradeGuardrails,
   loadRiskPolicy,
@@ -103,14 +104,13 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
       setLoadingScan(true);
       setScanError(null);
       try {
-        const resp = await fetch(`/api/stocks/quant-scan${force ? '?force=1' : ''}`);
-        const json = (await resp.json()) as {
+        const json = await fetchJson<{
           ok?: boolean;
           fetchedAt?: string;
           analyses?: StockQuantAnalysis[];
           error?: string;
-        };
-        if (!resp.ok || !json.ok || !Array.isArray(json.analyses)) {
+        }>(`/api/stocks/quant-scan${force ? '?force=1' : ''}`);
+        if (!json.ok || !Array.isArray(json.analyses)) {
           const msg = json.error || 'Failed to compute 7-algorithm equity quant scan.';
           setScanError(msg);
           onRecordErrorRef.current?.('StockQuantScan', msg);

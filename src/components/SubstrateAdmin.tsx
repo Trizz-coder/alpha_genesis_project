@@ -24,6 +24,7 @@ import {
   shortSs58,
 } from '../engine/substrateSimulator';
 import { GenesisVaultManagerPanel } from './GenesisVaultManagerPanel';
+import { fetchJson } from '../services/fetchJson';
 
 interface MasterOwnerCredentials {
   name: string;
@@ -123,12 +124,14 @@ export const SubstrateAdmin: React.FC<SubstrateAdminProps> = ({
     setKeygenErr(null);
     setCopiedEnv(false);
     try {
-      const resp = await fetch('/api/substrate/generate-master-owner', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      const data = (await resp.json()) as MasterOwnerCredentials & { error?: string };
-      if (!resp.ok || !data.address || !data.mnemonic) {
+      const data = await fetchJson<MasterOwnerCredentials & { error?: string }>(
+        '/api/substrate/generate-master-owner',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        }
+      );
+      if (!data.address || !data.mnemonic) {
         throw new Error(data.error || 'Failed to generate sr25519 keypair');
       }
       setGeneratedMaster(data);
@@ -165,16 +168,18 @@ export const SubstrateAdmin: React.FC<SubstrateAdminProps> = ({
     }
     setCreatingWallet(true);
     try {
-      const resp = await fetch('/api/substrate/create-wallet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          password: walletPassword,
-          accountName: walletName.trim() || 'AlphaGenesis-MasterWallet',
-        }),
-      });
-      const data = (await resp.json()) as EncryptedWalletResult & { error?: string };
-      if (!resp.ok || !data.address || !data.mnemonic || !data.keystoreJson) {
+      const data = await fetchJson<EncryptedWalletResult & { error?: string }>(
+        '/api/substrate/create-wallet',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            password: walletPassword,
+            accountName: walletName.trim() || 'AlphaGenesis-MasterWallet',
+          }),
+        }
+      );
+      if (!data.address || !data.mnemonic || !data.keystoreJson) {
         throw new Error(data.error || 'Failed to create encrypted keystore JSON');
       }
       setCreatedWallet(data);
@@ -225,17 +230,19 @@ export const SubstrateAdmin: React.FC<SubstrateAdminProps> = ({
     }
     setImportingWallet(true);
     try {
-      const resp = await fetch('/api/substrate/import-wallet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mnemonic: cleaned,
-          password: importPassword || undefined,
-          accountName: importName.trim() || 'AlphaGenesis-RecoveredWallet',
-        }),
-      });
-      const data = (await resp.json()) as ImportedWalletResult & { error?: string };
-      if (!resp.ok || !data.address) {
+      const data = await fetchJson<ImportedWalletResult & { error?: string }>(
+        '/api/substrate/import-wallet',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mnemonic: cleaned,
+            password: importPassword || undefined,
+            accountName: importName.trim() || 'AlphaGenesis-RecoveredWallet',
+          }),
+        }
+      );
+      if (!data.address) {
         throw new Error(data.error || 'Failed to recover sr25519 wallet');
       }
       setImportedWallet(data);

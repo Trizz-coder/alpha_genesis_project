@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, ExternalLink, Newspaper, RefreshCw } from 'lucide-react';
+import { fetchJson } from '../services/fetchJson';
 
 interface NewsItem {
   id: string;
@@ -24,12 +25,11 @@ export const MarketNewsPanel: React.FC<MarketNewsPanelProps> = ({ filterKeyword 
     setLoading(true);
     setErrorMsg(null);
     try {
-      const resp = await fetch(`/api/news?force=${force ? '1' : '0'}`);
-      const json = (await resp.json()) as {
+      const json = await fetchJson<{
         items?: NewsItem[];
         fetchedAt?: string;
         error?: string;
-      };
+      }>(`/api/news?force=${force ? '1' : '0'}`);
       if (Array.isArray(json.items) && json.items.length > 0) {
         setItems(json.items);
         setFetchedAt(json.fetchedAt || new Date().toISOString());

@@ -1,3 +1,5 @@
+import { fetchJson } from './fetchJson';
+
 export interface DriveFormSummary {
   id: string;
   name: string;
@@ -51,24 +53,15 @@ export interface GoogleFormResponseRecord {
   >;
 }
 
-function assertOk(resp: Response, data: unknown): void {
-  if (resp.ok) return;
-  const errObj = data as { error?: { message?: string; status?: string } };
-  const msg = errObj?.error?.message || `Google API request failed (${resp.status})`;
-  throw new Error(msg);
-}
-
 export async function listDriveForms(accessToken: string): Promise<DriveFormSummary[]> {
   const q = encodeURIComponent(
     "mimeType='application/vnd.google-apps.form' and trashed=false"
   );
   const fields = encodeURIComponent('files(id,name,modifiedTime,webViewLink)');
   const url = `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=20&fields=${fields}`;
-  const resp = await fetch(url, {
+  const data = await fetchJson<{ files?: DriveFormSummary[] }>(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  const data = (await resp.json()) as { files?: DriveFormSummary[] };
-  assertOk(resp, data);
   return Array.isArray(data.files) ? data.files : [];
 }
 
@@ -84,12 +77,9 @@ export async function getGoogleForm(
   formIdInput: string
 ): Promise<GoogleFormResource> {
   const safeFormId = encodeURIComponent(extractFormId(formIdInput));
-  const resp = await fetch(`https://forms.googleapis.com/v1/forms/${safeFormId}`, {
+  return fetchJson<GoogleFormResource>(`https://forms.googleapis.com/v1/forms/${safeFormId}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  const data = (await resp.json()) as GoogleFormResource;
-  assertOk(resp, data);
-  return data;
 }
 
 export async function getGoogleFormResponses(
@@ -97,11 +87,12 @@ export async function getGoogleFormResponses(
   formIdInput: string
 ): Promise<GoogleFormResponseRecord[]> {
   const safeFormId = encodeURIComponent(extractFormId(formIdInput));
-  const resp = await fetch(`https://forms.googleapis.com/v1/forms/${safeFormId}/responses`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  const data = (await resp.json()) as { responses?: GoogleFormResponseRecord[] };
-  assertOk(resp, data);
+  const data = await fetchJson<{ responses?: GoogleFormResponseRecord[] }>(
+    `https://forms.googleapis.com/v1/forms/${safeFormId}/responses`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
   return Array.isArray(data.responses) ? data.responses : [];
 }
 
@@ -113,7 +104,7 @@ export async function createGoogleForm(
     questions: { prompt: string; kind: 'text' | 'choice'; choices?: string[] }[];
   }
 ): Promise<GoogleFormResource> {
-  const createResp = await fetch('https://forms.googleapis.com/v1/forms', {
+  const created = await fetchJson<GoogleFormResource>('https://forms.googleapis.com/v1/forms', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -126,8 +117,6 @@ export async function createGoogleForm(
       },
     }),
   });
-  const created = (await createResp.json()) as GoogleFormResource;
-  assertOk(createResp, created);
 
   const safeFormId = encodeURIComponent(created.formId);
   const requests: Record<string, unknown>[] = [];
@@ -172,7 +161,7 @@ export async function createGoogleForm(
   });
 
   if (requests.length > 0) {
-    const batchResp = await fetch(
+    const updated = await fetchJson<{ form?: GoogleFormResource }>(
       `https://forms.googleapis.com/v1/forms/${safeFormId}:batchUpdate`,
       {
         method: 'POST',
@@ -183,8 +172,6 @@ export async function createGoogleForm(
         body: JSON.stringify({ includeFormInResponse: true, requests }),
       }
     );
-    const updated = (await batchResp.json()) as { form?: GoogleFormResource };
-    assertOk(batchResp, updated);
     if (updated.form) return updated.form;
   }
 
@@ -220,29 +207,30 @@ export async function addQuestionToGoogleForm(
           textQuestion: { paragraph: true },
         };
 
-  const resp = await fetch(`https://forms.googleapis.com/v1/forms/${safeFormId}:batchUpdate`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      includeFormInResponse: true,
-      requests: [
-        {
-          createItem: {
-            item: {
-              title: params.prompt.trim(),
-              questionItem: { question: questionPayload },
+  const data = await fetchJson<{ form?: GoogleFormResource }>(
+    `https://forms.googleapis.com/v1/forms/${safeFormId}:batchUpdate`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        includeFormInResponse: true,
+        requests: [
+          {
+            createItem: {
+              item: {
+                title: params.prompt.trim(),
+                questionItem: { question: questionPayload },
+              },
+              location: { index: Math.max(0, params.insertIndex) },
             },
-            location: { index: Math.max(0, params.insertIndex) },
           },
-        },
-      ],
-    }),
-  });
-  const data = (await resp.json()) as { form?: GoogleFormResource };
-  assertOk(resp, data);
+        ],
+      }),
+    }
+  );
   if (data.form) return data.form;
   return getGoogleForm(accessToken, formIdInput);
 }
@@ -252,7 +240,7 @@ export async function trashGoogleForm(
   formIdInput: string
 ): Promise<void> {
   const safeFileId = encodeURIComponent(extractFormId(formIdInput));
-  const resp = await fetch(`https://www.googleapis.com/drive/v3/files/${safeFileId}`, {
+  await fetchJson<unknown>(`https://www.googleapis.com/drive/v3/files/${safeFileId}`, {
     method: 'PATCH',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -260,6 +248,4 @@ export async function trashGoogleForm(
     },
     body: JSON.stringify({ trashed: true }),
   });
-  const data = await resp.json();
-  assertOk(resp, data);
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Layers, RefreshCw } from 'lucide-react';
+import { fetchJson } from '../services/fetchJson';
 
 interface DepthLevel {
   price: number;
@@ -52,20 +53,17 @@ export const OrderBookPanel: React.FC<OrderBookPanelProps> = ({
 
     setLoading(true);
     try {
-      const resp = await fetch(`/api/crypto/orderbook/${encodeURIComponent(symbol)}`);
-      if (resp.ok) {
-        const json = (await resp.json()) as {
-          bids?: DepthLevel[];
-          asks?: DepthLevel[];
-          source?: string;
-          fetchedAt?: string;
-        };
-        if (Array.isArray(json.bids) && Array.isArray(json.asks)) {
-          setBids(json.bids);
-          setAsks(json.asks);
-          setSource(json.source || 'simulated-depth');
-          setFetchedAt(json.fetchedAt || new Date().toISOString());
-        }
+      const json = await fetchJson<{
+        bids?: DepthLevel[];
+        asks?: DepthLevel[];
+        source?: string;
+        fetchedAt?: string;
+      }>(`/api/crypto/orderbook/${encodeURIComponent(symbol)}`);
+      if (Array.isArray(json.bids) && Array.isArray(json.asks)) {
+        setBids(json.bids);
+        setAsks(json.asks);
+        setSource(json.source || 'simulated-depth');
+        setFetchedAt(json.fetchedAt || new Date().toISOString());
       }
     } catch {
       // Keep last known book or fallback ladder

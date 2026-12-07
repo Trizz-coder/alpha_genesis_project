@@ -41,6 +41,7 @@ import { alphaGenesisNetworkConfig } from '../engine/walletIdentity';
 import { DEFAULT_RPCS } from './AlphaGenesisWalletSigning';
 import type { BuiltInWalletSigningSession, WalletAddresses } from './AlphaGenesisMultiChainWallet';
 import { TokenBadge } from './TokenBadges';
+import { fetchJson } from '../services/fetchJson';
 
 const LazyModelViewer3D = lazy(() =>
   import('../three/ModelViewer3D').then((m) => ({ default: m.ModelViewer3D }))
@@ -597,17 +598,13 @@ export const AgwWrapScreen: React.FC<AgwWrapScreenProps> = ({
     if (!activeBtcPorAddress) return;
     setBtcChainCheck((prev) => ({ ...prev, loading: true, error: null }));
     try {
-      const resp = await fetch(`/api/vault/btc-address/${encodeURIComponent(activeBtcPorAddress)}`);
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         error?: string;
         confirmedBtc?: number;
         unconfirmedBtc?: number;
         txCount?: number;
         source?: string;
-      };
-      if (!resp.ok) {
-        throw new Error(data.error || `HTTP ${resp.status}`);
-      }
+      }>(`/api/vault/btc-address/${encodeURIComponent(activeBtcPorAddress)}`);
       setBtcChainCheck({
         loading: false,
         error: null,
@@ -636,18 +633,14 @@ export const AgwWrapScreen: React.FC<AgwWrapScreenProps> = ({
     setEthChainCheck((prev) => ({ ...prev, loading: true, error: null }));
     try {
       const netParam = overrideNetwork ?? (isSepoliaNetwork ? 'sepolia' : 'mainnet');
-      const resp = await fetch(`/api/vault/eth-address/${encodeURIComponent(targetAddr)}?network=${netParam}`);
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         error?: string;
         ethBalance?: number;
         isContract?: boolean;
         blockNumber?: number;
         network?: string;
         source?: string;
-      };
-      if (!resp.ok) {
-        throw new Error(data.error || `HTTP ${resp.status}`);
-      }
+      }>(`/api/vault/eth-address/${encodeURIComponent(targetAddr)}?network=${netParam}`);
       setEthChainCheck({
         loading: false,
         error: null,

@@ -47,6 +47,7 @@ import type { KeyringPair } from '@polkadot/keyring/types';
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing';
 import { SigningStargateClient, GasPrice } from '@cosmjs/stargate';
 import { stringToPath } from '@cosmjs/crypto';
+import { fetchJson } from '../services/fetchJson';
 
 const bip32 = BIP32Factory(ecc);
 
@@ -396,16 +397,18 @@ export type BitcoinUtxo = {
 };
 
 async function fetchBitcoinUtxos(address: string): Promise<BitcoinUtxo[]> {
-  const res = await fetch(`${DEFAULT_RPCS.bitcoinApi}/address/${address}/utxo`);
-  if (!res.ok) throw new Error(`Could not load Bitcoin UTXOs (HTTP ${res.status}).`);
-  return (await res.json()) as BitcoinUtxo[];
+  return fetchJson<BitcoinUtxo[]>(`${DEFAULT_RPCS.bitcoinApi}/address/${address}/utxo`);
 }
 
 export async function fetchBitcoinFeeRate(): Promise<number> {
-  const res = await fetch(`${DEFAULT_RPCS.bitcoinApi}/v1/fees/recommended`);
-  if (!res.ok) return 5; // conservative fallback, sat/vB
-  const fees = (await res.json()) as { halfHourFee?: number };
-  return fees.halfHourFee ?? 5;
+  try {
+    const fees = await fetchJson<{ halfHourFee?: number }>(
+      `${DEFAULT_RPCS.bitcoinApi}/v1/fees/recommended`
+    );
+    return fees.halfHourFee ?? 5;
+  } catch {
+    return 5; // conservative fallback, sat/vB
+  }
 }
 
 /**

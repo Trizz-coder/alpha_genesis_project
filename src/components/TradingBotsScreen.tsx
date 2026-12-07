@@ -18,6 +18,7 @@ import { InteractiveBrokersOwnerCard } from './InteractiveBrokersOwnerCard';
 import { UnifiedSevenAlgoPanel } from './UnifiedSevenAlgoPanel';
 import { evaluateTradeGuardrails, loadRiskPolicy } from '../engine/tradeGuardrails';
 import type { User as FirebaseUser } from 'firebase/auth';
+import { fetchJson } from '../services/fetchJson';
 
 interface TradingBotsScreenProps {
   markets: MarketAsset[];
@@ -53,22 +54,17 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
   const [botStepUpConfirmed, setBotStepUpConfirmed] = useState(false);
 
   useEffect(() => {
-    fetch('/api/ai/status')
-      .then((r) => r.json())
-      .then((j: { configured?: boolean }) => setSecretsConfigured(Boolean(j.configured)))
+    fetchJson<{ configured?: boolean }>('/api/ai/status')
+      .then((j) => setSecretsConfigured(Boolean(j.configured)))
       .catch(() => setSecretsConfigured(false));
   }, []);
 
   const refreshArbitrage = async () => {
     setLoadingArb(true);
     try {
-      const resp = await fetch('/api/crypto/arbitrage');
-      if (!resp.ok) {
-        const msg = `Arbitrage scan HTTP ${resp.status}`;
-        onRecordError?.('Arbitrage Scanner', msg);
-        return;
-      }
-      const data = (await resp.json()) as { fetchedAt?: string; rows?: ArbitrageScanRow[] };
+      const data = await fetchJson<{ fetchedAt?: string; rows?: ArbitrageScanRow[] }>(
+        '/api/crypto/arbitrage'
+      );
       if (Array.isArray(data.rows)) {
         setArbRows(data.rows);
         setArbFetchedAt(data.fetchedAt || new Date().toISOString());
@@ -111,14 +107,9 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
     setBotFeedback(null);
     try {
       const asset = markets.find((m) => m.symbol === scanSymbol) || markets[0];
-      const resp = await fetch(`/api/crypto/bars/${encodeURIComponent(scanSymbol)}`);
-      if (!resp.ok) {
-        const msg = `Failed to load OHLC bars for ${scanSymbol} (HTTP ${resp.status})`;
-        onRecordError?.('Signal Bot', msg);
-        setBotFeedback(msg);
-        return;
-      }
-      const data = (await resp.json()) as { bars?: PriceBar[] };
+      const data = await fetchJson<{ bars?: PriceBar[] }>(
+        `/api/crypto/bars/${encodeURIComponent(scanSymbol)}`
+      );
       const bars = Array.isArray(data.bars) ? data.bars : [];
 
       const res = runSignalBotCycle({

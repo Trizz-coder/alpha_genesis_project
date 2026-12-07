@@ -57,6 +57,7 @@ import {
   loadRiskPolicy,
   saveRiskPolicy,
 } from '../engine/tradeGuardrails';
+import { fetchJson } from '../services/fetchJson';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -361,13 +362,12 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
         amount: String(amt),
         withdrawMethod,
       });
-      const res = await fetch(`/api/cashout/quote?${params.toString()}`, { headers });
-      const data = (await res.json()) as {
+      const data = await fetchJson<{
         ok?: boolean;
         quote?: CashOutQuote;
         error?: string;
-      };
-      if (!res.ok || !data.ok || !data.quote) {
+      }>(`/api/cashout/quote?${params.toString()}`, { headers });
+      if (!data.ok || !data.quote) {
         throw new Error(data.error || 'Unable to fetch Kraken CAD quote.');
       }
       setLiveQuote(data.quote);
@@ -397,12 +397,13 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     setBuyQuoteError(null);
     try {
       if (buyAsset === 'AGW') {
-        const optRes = await fetch('/api/cashout/buy-options?asset=AGW&walletAddress=');
-        const optData = (await optRes.json()) as {
+        const optData = await fetchJson<{
           configured?: boolean;
           options?: BuyOption[];
           message?: string;
-        };
+        }>('/api/cashout/buy-options?asset=AGW&walletAddress=').catch(() => ({
+          message: undefined,
+        }));
         setBuyQuote(null);
         setBuyOptionsState({
           configured: false,
@@ -428,28 +429,44 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
 
       const quotePromise: Promise<BuyQuoteResponse> = validCad
         ? (async (): Promise<BuyQuoteResponse> => {
-            const headers: Record<string, string> = {};
-            if (firebaseUser) {
-              const token = await firebaseUser.getIdToken();
-              headers.Authorization = `Bearer ${token}`;
+            try {
+              const headers: Record<string, string> = {};
+              if (firebaseUser) {
+                const token = await firebaseUser.getIdToken();
+                headers.Authorization = `Bearer ${token}`;
+              }
+              return await fetchJson<BuyQuoteResponse>(
+                `/api/cashout/quote?mode=buy&asset=${encodeURIComponent(buyAsset)}&cadAmount=${encodeURIComponent(String(validCad))}`,
+                { headers }
+              );
+            } catch (err) {
+              return {
+                ok: false,
+                error: err instanceof Error ? err.message : 'Unable to fetch buy quote.',
+              };
             }
-            const r = await fetch(
-              `/api/cashout/quote?mode=buy&asset=${encodeURIComponent(buyAsset)}&cadAmount=${encodeURIComponent(String(validCad))}`,
-              { headers }
-            );
-            return (await r.json()) as BuyQuoteResponse;
           })()
         : Promise.resolve<BuyQuoteResponse>({ ok: false, error: 'Enter a CAD amount greater than zero.' });
 
       const optionsPromise: Promise<BuyOptionsResponse> = buyWalletAddress
         ? (async (): Promise<BuyOptionsResponse> => {
-            const params = new URLSearchParams({
-              asset: buyAsset,
-              walletAddress: buyWalletAddress,
-            });
-            if (validCad) params.set('cadAmount', String(validCad));
-            const r = await fetch(`/api/cashout/buy-options?${params.toString()}`);
-            return (await r.json()) as BuyOptionsResponse;
+            try {
+              const params = new URLSearchParams({
+                asset: buyAsset,
+                walletAddress: buyWalletAddress,
+              });
+              if (validCad) params.set('cadAmount', String(validCad));
+              return await fetchJson<BuyOptionsResponse>(
+                `/api/cashout/buy-options?${params.toString()}`
+              );
+            } catch (err) {
+              return {
+                ok: false,
+                configured: false,
+                options: [],
+                error: err instanceof Error ? err.message : 'Unable to fetch buy options.',
+              };
+            }
           })()
         : Promise.resolve<BuyOptionsResponse>({
             ok: true,
@@ -555,7 +572,12 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     setStartingJob(true);
     try {
       const idToken = await firebaseUser.getIdToken();
-      const res = await fetch('/api/cashout/start', {
+      const data = await fetchJson<{
+        ok?: boolean;
+        job?: CashOutJob;
+        complianceFlags?: string[];
+        error?: string;
+      }>('/api/cashout/start', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -574,13 +596,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
           riskPolicy,
         }),
       });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        job?: CashOutJob;
-        complianceFlags?: string[];
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.job) {
+      if (!data.ok || !data.job) {
         throw new Error(data.error || 'Failed to start live Kraken cash-out job.');
       }
       onUpsertCashOutJob?.(data.job);
@@ -612,16 +628,18 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     setNotice(null);
     try {
       const idToken = await firebaseUser.getIdToken();
-      const res = await fetch('/api/cashout/confirm-send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ job, txHash }),
-      });
-      const data = (await res.json()) as { ok?: boolean; job?: CashOutJob; error?: string };
-      if (!res.ok || !data.ok || !data.job) {
+      const data = await fetchJson<{ ok?: boolean; job?: CashOutJob; error?: string }>(
+        '/api/cashout/confirm-send',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ job, txHash }),
+        }
+      );
+      if (!data.ok || !data.job) {
         throw new Error(data.error || 'Failed to record wallet send tx hash.');
       }
       onUpsertCashOutJob?.(data.job);
@@ -686,16 +704,18 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     setNotice(null);
     try {
       const idToken = await firebaseUser.getIdToken();
-      const res = await fetch('/api/cashout/advance', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ job, liveEnabledByOwner: true }),
-      });
-      const data = (await res.json()) as { ok?: boolean; job?: CashOutJob; error?: string };
-      if (!res.ok || !data.ok || !data.job) {
+      const data = await fetchJson<{ ok?: boolean; job?: CashOutJob; error?: string }>(
+        '/api/cashout/advance',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ job, liveEnabledByOwner: true }),
+        }
+      );
+      if (!data.ok || !data.job) {
         throw new Error(data.error || 'Failed to advance cash-out job.');
       }
       onUpsertCashOutJob?.(data.job);

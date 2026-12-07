@@ -216,6 +216,7 @@ import {
   syncUserProfile,
 } from './services/firestoreSync';
 import { isDeployedWrapperAddress } from './services/alphaGenesisWrapperContract';
+import { fetchJson } from './services/fetchJson';
 import type { CashOutJob, CashOutServiceStatus } from './types/cashOut';
 
 type RuntimeLayer =
@@ -480,9 +481,9 @@ export default function App() {
 
   const refreshCashOutStatus = async () => {
     try {
-      const res = await fetch('/api/cashout/status');
-      if (!res.ok) return;
-      const data = (await res.json()) as Partial<CashOutServiceStatus> & { ok?: boolean };
+      const data = await fetchJson<Partial<CashOutServiceStatus> & { ok?: boolean }>(
+        '/api/cashout/status'
+      );
       if (data.ok) {
         setCashOutStatus({
           krakenConfigured: Boolean(data.krakenConfigured),
@@ -657,11 +658,8 @@ export default function App() {
       let working = doctorState;
       let auditData: CodeAuditResult | null = working.codeAudit;
       try {
-        const resp = await fetch('/api/ops/code-audit');
-        if (resp.ok) {
-          auditData = (await resp.json()) as CodeAuditResult;
-          working = { ...working, codeAudit: auditData, lastAuditAt: new Date().toISOString() };
-        }
+        auditData = await fetchJson<CodeAuditResult>('/api/ops/code-audit');
+        working = { ...working, codeAudit: auditData, lastAuditAt: new Date().toISOString() };
       } catch {
         // retain prior audit
       }
@@ -747,9 +745,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    void fetch('/api/ops/code-audit')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((audit: CodeAuditResult | null) => {
+    void fetchJson<CodeAuditResult>('/api/ops/code-audit')
+      .then((audit) => {
         if (audit) {
           setDoctorState((prev) => ({ ...prev, codeAudit: audit, lastAuditAt: new Date().toISOString() }));
         }
@@ -760,23 +757,17 @@ export default function App() {
   const refreshMarkets = useCallback(async () => {
     setLoadingMarkets(true);
     try {
-      const resp = await fetch('/api/crypto/markets');
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          source?: 'coingecko-live' | 'offline-reference';
-          assets?: MarketAsset[];
-        };
-        if (Array.isArray(data.assets) && data.assets.length > 0) {
-          setMarkets(data.assets);
-          const isLive = data.source === 'coingecko-live';
-          setMarketSource(isLive ? 'coingecko-live' : 'offline-reference');
-          if (!isLive) {
-            recordError('Crypto Price Feed', 'CoinGecko live fetch fell back to offline reference snapshot.');
-          }
+      const data = await fetchJson<{
+        source?: 'coingecko-live' | 'offline-reference';
+        assets?: MarketAsset[];
+      }>('/api/crypto/markets');
+      if (Array.isArray(data.assets) && data.assets.length > 0) {
+        setMarkets(data.assets);
+        const isLive = data.source === 'coingecko-live';
+        setMarketSource(isLive ? 'coingecko-live' : 'offline-reference');
+        if (!isLive) {
+          recordError('Crypto Price Feed', 'CoinGecko live fetch fell back to offline reference snapshot.');
         }
-      } else {
-        setMarketSource('offline-reference');
-        recordError('Crypto Price Feed', `Market snapshot endpoint returned HTTP ${resp.status}.`);
       }
     } catch (err) {
       setMarketSource('offline-reference');
@@ -790,17 +781,10 @@ export default function App() {
     async (force = false) => {
       setLoadingStocks(true);
       try {
-        const resp = await fetch(`/api/stocks/quotes?force=${force ? '1' : '0'}`);
-        if (!resp.ok) {
-          const msg = `Stocks quotes endpoint returned HTTP ${resp.status}.`;
-          setStocksError(msg);
-          recordError('Stocks Feed', msg);
-          return;
-        }
-        const data = (await resp.json()) as {
+        const data = await fetchJson<{
           fetchedAt?: string;
           quotes?: StockQuoteItem[];
-        };
+        }>(`/api/stocks/quotes?force=${force ? '1' : '0'}`);
         if (Array.isArray(data.quotes)) {
           setStocksQuotes(data.quotes);
           setStocksFetchedAt(data.fetchedAt || new Date().toISOString());
@@ -1066,15 +1050,7 @@ export default function App() {
 
     // 4. Call backend real RPC, 3-curve, BTC UTXO PoR & EVM ETH balance check
     try {
-      const resp = await fetch('/api/ops/verify-protocol-stack', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          btcAddress: validBtc,
-          ethAddress: validEth,
-        }),
-      });
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         ok?: boolean;
         checkedAt?: string;
         curves?: {
@@ -1088,7 +1064,14 @@ export default function App() {
         summary?: string;
         details?: string[];
         error?: string;
-      };
+      }>('/api/ops/verify-protocol-stack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          btcAddress: validBtc,
+          ethAddress: validEth,
+        }),
+      });
 
       const totalLayers = Array.isArray(data.settlementLayers) ? data.settlementLayers.length : 6;
       const liveLayers =
@@ -2323,13 +2306,12 @@ export default function App() {
               ? args.riskProfile
               : 'moderate';
           try {
-            const scanResp = await fetch('/api/stocks/quant-scan?force=1');
-            const scanJson = (await scanResp.json()) as {
+            const scanJson = await fetchJson<{
               ok?: boolean;
               analyses?: StockQuantAnalysis[];
               error?: string;
-            };
-            if (!scanResp.ok || !scanJson.ok || !Array.isArray(scanJson.analyses)) {
+            }>('/api/stocks/quant-scan?force=1');
+            if (!scanJson.ok || !Array.isArray(scanJson.analyses)) {
               receipts.push({
                 name: 'Algo Paper Cycle',
                 ok: false,

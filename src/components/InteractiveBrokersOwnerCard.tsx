@@ -8,6 +8,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
+import { fetchJson } from '../services/fetchJson';
 
 export interface IbkrPublicKit {
   publicSignaturePem: string;
@@ -110,9 +111,8 @@ export const InteractiveBrokersOwnerCard: React.FC<InteractiveBrokersOwnerCardPr
   const fetchStatus = useCallback(async () => {
     setLoadingStatus(true);
     try {
-      const resp = await fetch('/api/ibkr/status');
-      const data = (await resp.json()) as IbkrStatusResponse;
-      if (resp.ok && data.ok) {
+      const data = await fetchJson<IbkrStatusResponse>('/api/ibkr/status');
+      if (data.ok) {
         setStatus(data);
         onStatusChangeRef.current?.(data);
       }
@@ -133,17 +133,16 @@ export const InteractiveBrokersOwnerCard: React.FC<InteractiveBrokersOwnerCardPr
     setConfirmRegenOpen(false);
     try {
       const headers = await buildAuthHeaders();
-      const resp = await fetch('/api/ibkr/generate-kit', {
-        method: 'POST',
-        headers,
-      });
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         ok?: boolean;
         error?: string;
         warning?: string;
         generatedAt?: string;
-      };
-      if (!resp.ok || !data.ok) {
+      }>('/api/ibkr/generate-kit', {
+        method: 'POST',
+        headers,
+      });
+      if (!data.ok) {
         setKitMessage({ ok: false, text: data.error || 'Failed to generate IBKR OAuth key kit.' });
         return;
       }
@@ -185,16 +184,18 @@ export const InteractiveBrokersOwnerCard: React.FC<InteractiveBrokersOwnerCardPr
     setConsumerKeyFeedback(null);
     try {
       const headers = await buildAuthHeaders();
-      const resp = await fetch('/api/ibkr/consumer-key', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          consumerKey: cleaned,
-          ...(accountIdInput.trim() ? { accountId: accountIdInput.trim().toUpperCase() } : {}),
-        }),
-      });
-      const data = (await resp.json()) as { ok?: boolean; message?: string; error?: string };
-      if (!resp.ok || !data.ok) {
+      const data = await fetchJson<{ ok?: boolean; message?: string; error?: string }>(
+        '/api/ibkr/consumer-key',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            consumerKey: cleaned,
+            ...(accountIdInput.trim() ? { accountId: accountIdInput.trim().toUpperCase() } : {}),
+          }),
+        }
+      );
+      if (!data.ok) {
         setConsumerKeyFeedback({
           ok: false,
           text: data.error || 'Unable to save IBKR consumer key.',
@@ -222,17 +223,16 @@ export const InteractiveBrokersOwnerCard: React.FC<InteractiveBrokersOwnerCardPr
     setTestResult(null);
     try {
       const headers = await buildAuthHeaders();
-      const resp = await fetch('/api/ibkr/test-connection', {
-        method: 'POST',
-        headers,
-      });
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         ok?: boolean;
         accountIds?: string[];
         message?: string;
         error?: string;
-      };
-      if (!resp.ok || !data.ok) {
+      }>('/api/ibkr/test-connection', {
+        method: 'POST',
+        headers,
+      });
+      if (!data.ok) {
         setTestResult({
           ok: false,
           text: data.error || 'IBKR connection test failed.',

@@ -30,6 +30,7 @@ import {
   signAndVerifyPqEnvelopeDemo,
   type GeneratedPqDemoSuite,
 } from '../engine/pqVerifierRegistry';
+import { fetchJson } from '../services/fetchJson';
 
 interface GenesisVaultManagerPanelProps {
   state: SubstrateState;
@@ -261,7 +262,11 @@ export const GenesisVaultManagerPanel: React.FC<GenesisVaultManagerPanelProps> =
       setPqSuite(suite);
 
       try {
-        const resp = await fetch('/api/crypto/verify-pq', {
+        const data = await fetchJson<{
+          ok?: boolean;
+          verifyDurationMs?: number;
+          error?: string;
+        }>('/api/crypto/verify-pq', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -269,16 +274,11 @@ export const GenesisVaultManagerPanel: React.FC<GenesisVaultManagerPanelProps> =
             keyRecord: suite.keyRecord,
           }),
         });
-        const data = (await resp.json()) as {
-          ok?: boolean;
-          verifyDurationMs?: number;
-          error?: string;
-        };
         setPqServerCheck({
           checked: true,
-          valid: Boolean(resp.ok && data.ok),
+          valid: Boolean(data.ok),
           durationMs: data.verifyDurationMs,
-          error: !resp.ok ? data.error : undefined,
+          error: !data.ok ? data.error : undefined,
         });
       } catch (err) {
         setPqServerCheck({

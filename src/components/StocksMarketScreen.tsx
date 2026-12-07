@@ -25,6 +25,7 @@ import {
   loadRiskPolicy,
   saveRiskPolicy,
 } from '../engine/tradeGuardrails';
+import { fetchJson } from '../services/fetchJson';
 
 interface IbkrContractInfo {
   conid: number;
@@ -138,9 +139,8 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
 
   const loadIbkrStatus = useCallback(async () => {
     try {
-      const resp = await fetch('/api/ibkr/status');
-      const data = (await resp.json()) as IbkrStatusResponse;
-      if (resp.ok && data.ok) {
+      const data = await fetchJson<IbkrStatusResponse>('/api/ibkr/status');
+      if (data.ok) {
         setIbkrStatus(data);
       }
     } catch {
@@ -156,14 +156,13 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
     setLoadingIbkrSnapshot(true);
     setIbkrSnapshotError(null);
     try {
-      const resp = await fetch(`/api/ibkr/nvda-snapshot?symbol=${encodeURIComponent(clean)}`);
-      const data = (await resp.json()) as {
+      const data = await fetchJson<{
         ok?: boolean;
         contract?: IbkrContractInfo;
         snapshot?: IbkrSnapshotInfo | null;
         error?: string;
-      };
-      if (!resp.ok || !data.ok || !data.contract) {
+      }>(`/api/ibkr/nvda-snapshot?symbol=${encodeURIComponent(clean)}`);
+      if (!data.ok || !data.contract) {
         setIbkrContract(null);
         setIbkrSnapshot(null);
         setIbkrSnapshotError(data.error || `Unable to fetch IBKR snapshot for ${clean}.`);
@@ -275,7 +274,11 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
     setPreviewingIbkr(true);
     try {
       const headers = await buildAuthHeaders();
-      const resp = await fetch('/api/ibkr/preview-order', {
+      const data = await fetchJson<{
+        ok?: boolean;
+        preview?: IbkrOrderPreviewData;
+        error?: string;
+      }>('/api/ibkr/preview-order', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -288,12 +291,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
           limitPrice: ibkrOrderType === 'LMT' ? Number(ibkrLimitPrice) : undefined,
         }),
       });
-      const data = (await resp.json()) as {
-        ok?: boolean;
-        preview?: IbkrOrderPreviewData;
-        error?: string;
-      };
-      if (!resp.ok || !data.ok || !data.preview) {
+      if (!data.ok || !data.preview) {
         setIbkrOrderError(data.error || 'IBKR order preview failed.');
         return;
       }
@@ -356,7 +354,11 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
     setIbkrOrderError(null);
     try {
       const headers = await buildAuthHeaders();
-      const resp = await fetch('/api/ibkr/place-order', {
+      const data = await fetchJson<{
+        ok?: boolean;
+        receipt?: IbkrOrderReceiptData;
+        error?: string;
+      }>('/api/ibkr/place-order', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -375,12 +377,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
           riskPolicy,
         }),
       });
-      const data = (await resp.json()) as {
-        ok?: boolean;
-        receipt?: IbkrOrderReceiptData;
-        error?: string;
-      };
-      if (!resp.ok || !data.ok || !data.receipt) {
+      if (!data.ok || !data.receipt) {
         setIbkrOrderError(data.error || 'IBKR order submission failed.');
         return;
       }
@@ -433,14 +430,13 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
       setLoadingChart(true);
       setChartError(null);
       try {
-        const resp = await fetch(`/api/stocks/chart/${encodeURIComponent(selectedSymbol)}?range=${chartRange}`);
-        const json = (await resp.json()) as {
+        const json = await fetchJson<{
           ok?: boolean;
           points?: Array<{ time: string; price: number }>;
           error?: string;
-        };
+        }>(`/api/stocks/chart/${encodeURIComponent(selectedSymbol)}?range=${chartRange}`);
         if (!cancelled) {
-          if (!resp.ok || !json.ok) {
+          if (!json.ok) {
             const msg = json.error || `Chart unavailable for ${selectedSymbol}`;
             setChartError(msg);
             setChartPoints([]);
