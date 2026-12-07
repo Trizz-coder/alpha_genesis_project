@@ -28,6 +28,7 @@ import {
   createDefaultSevenAlgoEngine,
 } from '../engine/unifiedSevenAlgoEngine';
 import { TokenBadge } from './TokenBadges';
+import { apiRequest } from '../services/apiRequest';
 
 interface UnifiedSevenAlgoPanelProps {
   markets: MarketAsset[];
@@ -114,12 +115,7 @@ export const UnifiedSevenAlgoPanel: React.FC<UnifiedSevenAlgoPanelProps> = ({
           ? `/api/stocks/bars/${encodeURIComponent(preset.symbol)}`
           : `/api/crypto/bars/${encodeURIComponent(preset.symbol)}`;
 
-      const res = await fetch(endpoint);
-      const rawText = await res.text();
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status} fetching ${preset.symbol} bars: ${rawText.slice(0, 180)}`);
-      }
-      const data = JSON.parse(rawText) as {
+      const data = await apiRequest<{
         bars?: Array<{
           time: number | string;
           open: number;
@@ -130,7 +126,7 @@ export const UnifiedSevenAlgoPanel: React.FC<UnifiedSevenAlgoPanelProps> = ({
         }>;
         lastPrice?: number;
         fetchedAt?: string;
-      };
+      }>(endpoint);
 
       const candles = barsToCandles(Array.isArray(data.bars) ? data.bars : []);
       if (candles.length === 0) {

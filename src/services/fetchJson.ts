@@ -1,6 +1,10 @@
+import { resolveApiUrl } from './apiRequest.ts';
+
 export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const targetUrl = resolveApiUrl(url);
+  const res = await fetch(targetUrl, init);
   const text = await res.text();
+  const contentType = res.headers.get('content-type') || '';
 
   if (!res.ok) {
     let apiError: string | null = null;
@@ -24,6 +28,10 @@ export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> 
     throw new Error(
       apiError ? `API ${res.status}: ${apiError}` : `API ${res.status}: ${text.slice(0, 120)}`
     );
+  }
+
+  if (contentType && !contentType.toLowerCase().includes('application/json')) {
+    throw new Error(`Expected JSON from ${url}, received ${contentType}: ${text.slice(0, 80)}`);
   }
 
   try {

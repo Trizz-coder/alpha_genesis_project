@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert, Wallet, Bot } from 'lucide-react';
 import { StreamStatus } from '../services/marketDataStream';
 import { fetchJson } from '../services/fetchJson';
+import { apiRequest } from '../services/apiRequest';
 import { TradingBotsState, checkLiveTradingTripleGate } from '../engine/tradingBotsEngine';
 
 export interface AppErrorLogEntry {
@@ -43,11 +44,11 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
 
   const checkServer = async () => {
     try {
-      const [hRes, aiStatus] = await Promise.all([
-        fetch('/api/health'),
+      const [health, aiStatus] = await Promise.all([
+        apiRequest<{ ok?: boolean }>('/api/health').catch(() => null),
         fetchJson<{ configured?: boolean }>('/api/ai/status').catch(() => null),
       ]);
-      setServerHealthy(hRes.ok);
+      setServerHealthy(Boolean(health?.ok));
       if (aiStatus) {
         setAiSecretsConfigured(Boolean(aiStatus.configured));
       }

@@ -217,6 +217,7 @@ import {
 } from './services/firestoreSync';
 import { isDeployedWrapperAddress } from './services/alphaGenesisWrapperContract';
 import { fetchJson } from './services/fetchJson';
+import { resolveWsUrl } from './services/apiRequest';
 import type { CashOutJob, CashOutServiceStatus } from './types/cashOut';
 
 type RuntimeLayer =
@@ -1174,8 +1175,7 @@ export default function App() {
       setStreamStatus('closed');
       return;
     }
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const wsUrl = `${protocol}://${window.location.host}/ws/markets`;
+    const wsUrl = resolveWsUrl('/ws/markets');
     const stream = new MarketDataStream(wsUrl, 'alpha-genesis-web');
     streamRef.current = stream;
     const unsubStatus = stream.onStatusChange((status) => {

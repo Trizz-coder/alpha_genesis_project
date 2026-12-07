@@ -330,13 +330,9 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
   const fetchArbitrageSnapshot = useCallback(async () => {
     setLoadingArb(true);
     setArbError(null);
-    const endpointUrl =
-      typeof window !== 'undefined'
-        ? new URL('/api/crypto/arbitrage', window.location.origin).toString()
-        : '/api/crypto/arbitrage';
     try {
       const data = await fetchJson<{ fetchedAt?: string; rows?: ArbitrageScanRow[]; error?: string }>(
-        endpointUrl,
+        '/api/crypto/arbitrage',
         { headers: { Accept: 'application/json' } }
       );
       setArbRows(Array.isArray(data.rows) ? data.rows : []);
