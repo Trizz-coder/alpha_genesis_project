@@ -1,8 +1,9 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://YOUR-DEPLOYED-BACKEND-URL.com/api/:path*"
+      "destination": "https://your-real-backend-host.example.com/api/:path*"
     },
     {
       "source": "/((?!api/.*).*)",
