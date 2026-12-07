@@ -13,7 +13,11 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { CryptoAppState, CryptoSymbol, MarketAsset } from '../engine/cryptoPlatformSimulator';
-import { ALPHA_GENESIS_ZONE_INFO, type TendermintProbeResult } from '../services/AlphaGenesisZoneHop';
+import {
+  ALPHA_GENESIS_ZONE_INFO,
+  isValidAlphaZoneAddress,
+  type TendermintProbeResult,
+} from '../services/AlphaGenesisZoneHop';
 import { alphaGenesisNetworkConfig } from '../engine/walletIdentity';
 import { ChainNetwork3D, type ChainConnectionState, type ChainNetworkNodeData } from '../three/ChainNetwork3D';
 import type { WalletAddresses } from './AlphaGenesisMultiChainWallet';
@@ -114,6 +118,7 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
   const [customProbeNote, setCustomProbeNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [chainBinaryName, setChainBinaryName] = useState('alphagenesiszoned');
   const [fundedSourceKey, setFundedSourceKey] = useState('validator');
+  const [customStep5Address, setCustomStep5Address] = useState('');
   const [checkingStep5Bal, setCheckingStep5Bal] = useState(false);
   const [step5BalNote, setStep5BalNote] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -126,7 +131,10 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
       ]);
       if (data) {
         setZoneStatus(data);
-        if (data.hopConfig?.counterpartyAddress) {
+        if (
+          data.hopConfig?.counterpartyAddress &&
+          isValidAlphaZoneAddress(data.hopConfig.counterpartyAddress)
+        ) {
           setHopRecipient(data.hopConfig.counterpartyAddress);
         }
       }
@@ -197,6 +205,7 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
   };
 
   const step5TargetAddress =
+    customStep5Address.trim() ||
     walletAddresses?.alpha.address ||
     zoneStatus?.hopSecrets?.hopZoneAddress ||
     '<your-copied-alpha1-address>';
@@ -204,10 +213,10 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
   const step5FundCommand = `${chainBinaryName.trim() || '<your-chain-binary>'} tx bank send ${fundedSourceKey.trim() || '<funded-key-or-address>'} ${step5TargetAddress} 1000stake --chain-id ${zoneStatus?.hopConfig?.chainId || ALPHA_GENESIS_ZONE_INFO.chainId} --keyring-backend test -y`;
 
   const handleCheckStep5Balance = async () => {
-    if (!step5TargetAddress.startsWith('alpha1')) {
+    if (!isValidAlphaZoneAddress(step5TargetAddress)) {
       setStep5BalNote({
         ok: false,
-        text: 'Unlock your wallet (or configure ALPHA_ZONE_MNEMONIC) first to resolve your alpha1... address.',
+        text: 'Unlock your wallet, configure a valid ALPHA_ZONE_MNEMONIC, or paste a valid alpha1... address first.',
       });
       return;
     }
@@ -889,6 +898,22 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                     />
                   </div>
                 </div>
+                <div>
+                  <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
+                    Target Recipient (alpha1... override or wallet address)
+                  </label>
+                  <input
+                    type="text"
+                    value={customStep5Address}
+                    onChange={(e) => setCustomStep5Address(e.target.value)}
+                    placeholder={
+                      walletAddresses?.alpha.address ||
+                      zoneStatus?.hopSecrets?.hopZoneAddress ||
+                      'alpha1...'
+                    }
+                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </div>
                 <div className="flex items-start justify-between gap-2 rounded bg-slate-900 px-2.5 py-2 font-mono text-[10px] text-sky-200 dark:bg-black/60">
                   <code className="break-all leading-relaxed">{step5FundCommand}</code>
                   <button
@@ -913,12 +938,31 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                 )}
               </div>
 
-              <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                Server Secrets (Step 6):{' '}
-                <span className="font-mono">
-                  ALPHA_ZONE_MNEMONIC={zoneStatus?.hopSecrets?.mnemonicConfigured ? 'configured' : 'unset'} ·{' '}
-                  ALPHA_ZONE_COUNTERPARTY_ADDRESS={zoneStatus?.hopSecrets?.counterpartyAddressConfigured ? 'configured' : 'unset'}
-                </span>
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
+                <div>
+                  Server Secrets (Step 6):{' '}
+                  <span className="font-mono">
+                    ALPHA_ZONE_MNEMONIC={zoneStatus?.hopSecrets?.mnemonicConfigured ? 'configured' : 'unset'} ·{' '}
+                    ALPHA_ZONE_COUNTERPARTY_ADDRESS={zoneStatus?.hopSecrets?.counterpartyAddressConfigured ? 'configured' : 'unset'}
+                  </span>
+                </div>
+                {zoneStatus?.hopSecrets?.mnemonicConfigured && !zoneStatus?.hopSecrets?.hopZoneAddress && (
+                  <p className="text-amber-700 dark:text-amber-300">
+                    ALPHA_ZONE_MNEMONIC is set, but could not derive a valid alpha1... address (check that it is a valid BIP39 mnemonic phrase).
+                  </p>
+                )}
+                {zoneStatus?.hopSecrets?.counterpartyAddressConfigured &&
+                  zoneStatus.hopConfig?.counterpartyAddress &&
+                  !isValidAlphaZoneAddress(zoneStatus.hopConfig.counterpartyAddress) && (
+                    <p className="text-amber-700 dark:text-amber-300">
+                      ALPHA_ZONE_COUNTERPARTY_ADDRESS must be a valid Bech32 alpha1... address, not a URL.
+                    </p>
+                  )}
+                {zoneStatus?.hopConfig?.rpcUrl?.includes('ngrok.zone.rpc.tunnel') && (
+                  <p className="text-amber-700 dark:text-amber-300">
+                    ALPHA_ZONE_RPC_URL is still set to the placeholder tunnel URL. Replace it with your live ngrok HTTPS URL for Tendermint RPC (port 26657).
+                  </p>
+                )}
               </div>
             </div>
 

@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 .keystore/
+ngrok.yml
+!ngrok.yml.example
