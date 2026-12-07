@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://your-real-backend-host.example.com/api/:path*"
+      "destination": "https://your-actual-backend-domain.com/api/:path*"
     },
     {
       "source": "/((?!api/.*).*)",
