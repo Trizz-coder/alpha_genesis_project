@@ -146,11 +146,14 @@ async function startServer() {
     next();
   });
 
+  let activeNgrokUrl: string | null = null;
+
   app.get('/api/health', (_req, res) => {
     res.status(200).json({
       ok: true,
       service: 'alpha-genesis-server',
       timestamp: new Date().toISOString(),
+      ...(activeNgrokUrl ? { ngrokUrl: activeNgrokUrl } : {}),
     });
   });
 
@@ -4609,6 +4612,35 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Alpha Genesis Studio listening on http://0.0.0.0:${PORT}`);
+
+    const rawNgrokToken = process.env.NGROK_AUTHTOKEN?.trim() || '';
+    const ngrokDisabled = process.env.NGROK_ENABLE?.trim().toLowerCase() === 'false';
+    if (
+      rawNgrokToken &&
+      !ngrokDisabled &&
+      rawNgrokToken !== '<your-authtoken>' &&
+      rawNgrokToken !== '$YOUR_AUTHTOKEN'
+    ) {
+      const addr = process.env.NGROK_ADDR?.trim() || PORT;
+      const domain = process.env.NGROK_DOMAIN?.trim() || undefined;
+      void (async () => {
+        try {
+          const ngrok = await import('@ngrok/ngrok');
+          const listener = await ngrok.forward({
+            addr,
+            authtoken_from_env: true,
+            ...(domain ? { domain } : {}),
+          });
+          activeNgrokUrl = listener.url();
+          if (activeNgrokUrl) {
+            console.log(`ngrok tunnel active -> ${activeNgrokUrl} (forwarding to ${addr})`);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.warn(`ngrok tunnel unavailable (${msg}); continuing without ngrok.`);
+        }
+      })();
+    }
   });
 }
 

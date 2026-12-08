@@ -11,6 +11,7 @@
         "@cosmjs/stargate": "^0.39.0",
         "@firebase/eslint-plugin-security-rules": "^0.0.2",
         "@google/genai": "^2.4.0",
+        "@ngrok/ngrok": "^1.8.1",
         "@noble/curves": "^2.4.0",
         "@noble/hashes": "^2.4.0",
         "@noble/post-quantum": "^0.7.1",
@@ -498,6 +499,34 @@
     "@keyv/serialize": ["@keyv/serialize@1.1.1", "", {}, "sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.6", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2" } }, "sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw=="],
+
+    "@ngrok/ngrok": ["@ngrok/ngrok@1.8.1", "", { "optionalDependencies": { "@ngrok/ngrok-android-arm64": "1.8.1", "@ngrok/ngrok-darwin-arm64": "1.8.1", "@ngrok/ngrok-darwin-universal": "1.8.1", "@ngrok/ngrok-darwin-x64": "1.8.1", "@ngrok/ngrok-freebsd-x64": "1.8.1", "@ngrok/ngrok-linux-arm-gnueabihf": "1.8.1", "@ngrok/ngrok-linux-arm64-gnu": "1.8.1", "@ngrok/ngrok-linux-arm64-musl": "1.8.1", "@ngrok/ngrok-linux-x64-gnu": "1.8.1", "@ngrok/ngrok-linux-x64-musl": "1.8.1", "@ngrok/ngrok-win32-arm64-msvc": "1.8.1", "@ngrok/ngrok-win32-ia32-msvc": "1.8.1", "@ngrok/ngrok-win32-x64-msvc": "1.8.1" } }, "sha512-8vvwOn4sHNRG4fGTnfmtUzJgjZiM+G6tv8pk7g9L4fbVvR7O5vJgL1pa7mgJoP5Bh1b2D1PNZBVoS6DTTxomGQ=="],
+
+    "@ngrok/ngrok-android-arm64": ["@ngrok/ngrok-android-arm64@1.8.1", "", { "os": "android", "cpu": "arm64" }, "sha512-2AfVCJZ44d0Zm8q2P4ZraI9E9bDSLTvRdLMeZxQhPNrke/z6PV5MTiWmMdXv9CxsfMYI4QXkXdiBDCCkD4qFmg=="],
+
+    "@ngrok/ngrok-darwin-arm64": ["@ngrok/ngrok-darwin-arm64@1.8.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-850qAnGEvaW0IGV7C1eAP7ibMY+P7DHyQPHdy43H4ZueiQyTMxcY05sHcVz0mMIX24ZWXDZZ5tylgeIfEbHZmg=="],
+
+    "@ngrok/ngrok-darwin-universal": ["@ngrok/ngrok-darwin-universal@1.8.1", "", { "os": "darwin" }, "sha512-JHvcdHDKRLAfrF3ikL1zGIP7HPQRQTLvjNdP7dWo6JDVKCr2PYPVAtH1h92BNVlqNN0Yhc9iKISCdYsdrnXCwA=="],
+
+    "@ngrok/ngrok-darwin-x64": ["@ngrok/ngrok-darwin-x64@1.8.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-0J4JOjbKX70oHmS5c5oO29w6LW+ng+NBsvC4nOlkru8X+wSMFiLHBuvTOFWgol7yd8PPC/eELBr1mFi0OOSaxg=="],
+
+    "@ngrok/ngrok-freebsd-x64": ["@ngrok/ngrok-freebsd-x64@1.8.1", "", { "os": "freebsd", "cpu": "x64" }, "sha512-ptDTI62VGR7NBf8fGwEthFlmDaarbOPL7+z69u+oeFSHd3sKHnx58a29drPe5K05XnQ0aeaegB0mRtjSHAAIwA=="],
+
+    "@ngrok/ngrok-linux-arm-gnueabihf": ["@ngrok/ngrok-linux-arm-gnueabihf@1.8.1", "", { "os": "linux", "cpu": "arm" }, "sha512-/Wo/wFRyeOSPgn2kmnAX9GgpZ7cwTt4fpZ4pKdAS7/5kM4TiZs20BJpGBYmUvSS44VM/nRhL/h4ipkqHNt750w=="],
+
+    "@ngrok/ngrok-linux-arm64-gnu": ["@ngrok/ngrok-linux-arm64-gnu@1.8.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-Rm/DgUhxzXcL7HAQcZYyOmMwxIUKe7wBwUIKD/aUOkS/OD9F6bLpohl48/IBBdQjz1xwpOC+wy7PCsGEXJDSgQ=="],
+
+    "@ngrok/ngrok-linux-arm64-musl": ["@ngrok/ngrok-linux-arm64-musl@1.8.1", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-G+4JzU8NqxzQF7EFNda4HLlpyIOOQct07ht3Hc0R/DQ5vaij8w+UdyvTv9H5La5+Tf90W2cTeBay72KCDz2XaQ=="],
+
+    "@ngrok/ngrok-linux-x64-gnu": ["@ngrok/ngrok-linux-x64-gnu@1.8.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-SJ/FbKD5xCIvjy5BLxj7oqdkteD5gdnXELNjfpBEv0Gzr/3bIzsxNOxW7QtAAv9YS69P6On6CZBrddD66BEOhQ=="],
+
+    "@ngrok/ngrok-linux-x64-musl": ["@ngrok/ngrok-linux-x64-musl@1.8.1", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-Z5dM/xPPw0FYte5SIQX1Oz+je5p+OOFUlUhtc+f6Nn47fBhk5F82bFRGUbX1JlgpEb57ppamYVJZoseAuDQaCg=="],
+
+    "@ngrok/ngrok-win32-arm64-msvc": ["@ngrok/ngrok-win32-arm64-msvc@1.8.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-0U0PNbu0HiBm5i8v4o6zkDaadRtBkvEgLHYHhBrlwpvkfML8jXNxhzx6z1Is5r2miYBVYZFo9J7j9pA/oLxDzQ=="],
+
+    "@ngrok/ngrok-win32-ia32-msvc": ["@ngrok/ngrok-win32-ia32-msvc@1.8.1", "", { "os": "win32", "cpu": "ia32" }, "sha512-oAuRYFdqQlFWXkdOumVqa9HDPbUDE3KE8xoK+YJsi7RfVUIoN726EUbfx9mnG2hPmgQHCJi9Ct+im2nR0k4t/A=="],
+
+    "@ngrok/ngrok-win32-x64-msvc": ["@ngrok/ngrok-win32-x64-msvc@1.8.1", "", { "os": "win32", "cpu": "x64" }, "sha512-sc5tVv8KAKZ37179o8m4cAE0YiFhAGVOeBSPEEg/o+dLWlt3nanfyklTqLxMiwZde3XFOSritXIAE7AIGRL6ag=="],
 
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 
