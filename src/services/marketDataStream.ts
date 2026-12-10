@@ -346,5 +346,5 @@ export class MarketDataStream {
       }
       this.ws = null;
     }
-    this.emitStatus('closed');
-   `}` 
+    this.emitStatus('closed'); 
+  }
