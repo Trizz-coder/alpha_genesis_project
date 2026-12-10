@@ -4396,6 +4396,29 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    const staticRequestLimits = new Map<string, { count: number; resetAt: number }>();
+    app.use((req, res, next) => {
+      const now = Date.now();
+      const key = req.ip;
+      let limit = staticRequestLimits.get(key);
+
+      if (!limit || limit.resetAt <= now) {
+        if (staticRequestLimits.size >= 10_000) {
+          const oldestKey = staticRequestLimits.keys().next().value;
+          if (oldestKey) staticRequestLimits.delete(oldestKey);
+        }
+        limit = { count: 1, resetAt: now + 15 * 60 * 1000 };
+        staticRequestLimits.set(key, limit);
+      } else if (limit.count >= 100) {
+        res.setHeader('Retry-After', String(Math.ceil((limit.resetAt - now) / 1000)));
+        res.status(429).send('Too many requests, try again later.');
+        return;
+      } else {
+        limit.count += 1;
+      }
+
+      next();
+    });
     app.use(express.static(distDir));
     app.use((req, res) => {
       if (req.path.startsWith('/api')) {
