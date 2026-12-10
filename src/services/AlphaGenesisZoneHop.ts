@@ -162,6 +162,7 @@ export async function probeTendermintRpcStatus(rpcUrl: string): Promise<Tendermi
   try {
     const resp = await fetch(`${cleanUrl}/status`, {
       signal: ctrl.signal,
+      redirect: 'error',
       headers: {
         Accept: 'application/json',
         'ngrok-skip-browser-warning': 'true',
