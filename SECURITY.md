@@ -1,0 +1,94 @@
+# Security Policy
+
+## Supported Versions
+
+| Version | Supported          |
+| ------- | ------------------ |
+| 0.1.x   | :white_check_mark: |
+| < 0.1   | :x:                |
+
+The project is in pre-release. Only the current development line receives
+security fixes.
+
+## Reporting a Vulnerability
+
+Report suspected vulnerabilities privately through GitHub's
+[private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)
+on this repository. Do not open a public issue for a security problem.
+
+Please include:
+
+- what the issue is and where in the code it lives
+- the steps to reproduce it
+- the impact you believe it has
+- any suggested fix
+
+You can expect an acknowledgement within 7 days, and an assessment within
+30 days. If the report is accepted, the fix will be released and credited
+unless you ask to remain anonymous. If it is declined, you will receive an
+explanation of why.
+
+## Scope
+
+This project handles key material, so a few areas deserve particular care.
+Reports touching any of the following are in scope and welcome.
+
+### Post-quantum signing (`src/engine/pqCryptoEnvelope.ts`, `pqVerifierRegistry.ts`)
+
+Envelope construction and verification, including:
+
+- digest canonicalisation, and any input that could produce two different
+  digests for the same signed payload
+- downgrade paths, such as an envelope that verifies with one half of a
+  hybrid signature missing
+- replay of a validly signed envelope outside its intended validity window
+- algorithm confusion, where the key record and the envelope's declared
+  algorithm do not match
+
+### Key handling and secret boundaries
+
+- any server-side secret (`GEMINI_API_KEY`, `KRAKEN_API_KEY`,
+  `KRAKEN_API_SECRET`, `ALPHA_ZONE_MNEMONIC`, `IBKR_*`) reaching the browser
+  bundle
+- `firebase-admin` or any other privileged SDK being imported into client code
+- private key material being logged, transmitted, or persisted in plaintext
+
+### Contract and vault logic (`contracts/`)
+
+- issues in `AlphaGenesisWrapper.sol` or `AlphaGenesisWrapperBasket.sol`
+  affecting custody, minting, redemption or reserve accounting
+- discrepancies between the deployed wrapper and the source in this repo
+
+### Access control (`firestore.rules`)
+
+- rules that permit reading or writing another user's data
+- rules that can be bypassed by a direct SDK call
+
+### Out of scope
+
+- the simulated engines under `src/engine/`. `evmSimulator`,
+  `ilpSimulator` and `cryptoPlatformSimulator` model chain behaviour in
+  memory and hold no real value.
+- unreachable or unconfigured integrations. Kraken, IBKR, Banxa and
+  Mercuryo are inert until their credentials are supplied.
+- missing hardening headers, dependency version bumps with no exploit path,
+  and reports produced solely by an automated scanner.
+- the Alpha Genesis Zone devnet. It is a local development chain and is not
+  exposed to the public internet.
+
+## Operational Notes for Contributors
+
+- Never commit `.env`. Only `.env.example` belongs in the repository.
+- Secrets belong in AI Studio Settings → Secrets, not in source or in
+  `.env` on a shared host.
+- The deployed frontend is a static build. Anything reachable from the
+  browser must be treated as public.
+- `firebase-applet-config.json` is a client configuration. Confirm it
+  contains only public Firebase values and no service-account credentials
+  before changing it.
+- Run `npm run lint` (`tsc --noEmit`) before opening a pull request.
+
+## Disclosure
+
+Please allow a reasonable period to release a fix before any public
+disclosure of a reported issue.
