@@ -2893,7 +2893,7 @@ async function startServer() {
           const titleMatch = rawItem.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>|<title>([\s\S]*?)<\/title>/);
           const linkMatch = rawItem.match(/<link>([\s\S]*?)<\/link>/);
           const pubMatch = rawItem.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
-          const rawTitle = (titleMatch?.[1] || titleMatch?.[2] || '').replace(/&amp;/g, '&').replace(/&apos;/g, "'").trim();
+          const rawTitle = (titleMatch?.[1] || titleMatch?.[2] || '').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
           const rawLink = (linkMatch?.[1] || '').trim();
           if (rawTitle && rawLink) {
             items.push({
