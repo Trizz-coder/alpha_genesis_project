@@ -33,6 +33,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",
+    "@vercel/speed-insights": "^2.1.1",
     "@vitejs/plugin-react": "^6.1.1",
     "bip32": "^5.0.1",
     "bip39": "^3.1.2",
@@ -53,6 +54,7 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "react-is": "^19.3.1",
     "recharts": "^3.11.1",
     "three": "^0.187.0",
     "tiny-secp256k1": "^2.2.5",
@@ -64,6 +66,7 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -71,7 +74,6 @@
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

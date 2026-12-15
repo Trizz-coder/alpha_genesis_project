@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import {
   Activity,
   ArrowDownUp,
@@ -3602,6 +3603,7 @@ export default function App() {
         </main>
       </div>
       <OfflineIndicator />
+      <SpeedInsights />
     </div>
   );
 }
