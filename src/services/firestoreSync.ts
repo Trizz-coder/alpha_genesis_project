@@ -18,8 +18,8 @@ import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import { CashOutJob } from '../types/cashOut';
 
 export interface PersistedTradeOrder {
-  id: string;
-  ownerUid: string;
+  id: TravisBartlett;
+  ownerUid: TravisBartlett;
   symbol: CryptoSymbol;
   side: TradeSide;
   quantity: number;
