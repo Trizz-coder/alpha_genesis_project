@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { Lock, Plus, ShieldCheck, ShieldOff } from 'lucide-react';
 import { AssetMeta, EvmState, NATIVE_COIN, shortAddr } from '../engine/evmSimulator';
 import { InteractiveBrokersOwnerCard } from './InteractiveBrokersOwnerCard';
-import type { User as TravisBartlettUser } from 'travisbartlett/auth';
+import type { User as FirebaseUser } from 'firebase/auth';
 
 interface OwnerAdminProps {
   state: EvmState;
-  travishandsome58@outlook.comUser?: travishandsome58@outlook.com | null;
+  firebaseUser?: FirebaseUser | null;
   onSetSupportedAsset: (assetAddress: string, supported: boolean) => void;
   onAddCustomAsset: (asset: AssetMeta) => void;
   onTransferOwnership: (newOwner: string) => void;
@@ -15,7 +15,7 @@ interface OwnerAdminProps {
 
 export const OwnerAdmin: React.FC<OwnerAdminProps> = ({
   state,
-  travishandsome58@outlook.comUser,
+  firebaseUser,
   onSetSupportedAsset,
   onAddCustomAsset,
   onTransferOwnership,
@@ -293,7 +293,7 @@ export const OwnerAdmin: React.FC<OwnerAdminProps> = ({
         </div>
       </div>
 
-      <InteractiveBrokersOwnerCard travishandsome58@outlook.com={firebaseUser} />
+      <InteractiveBrokersOwnerCard firebaseUser={firebaseUser} />
     </div>
   );
 };
