@@ -1,3 +1,12 @@
+// Browser-safe Alpha Genesis publishable key (Render: VITE_ALPHA_PUBLISHABLE_KEY).
+// The matching ALPHA_SECRET_KEY must stay server-side and is never read here.
+export const ALPHA_PUBLISHABLE_KEY =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? String(import.meta.env.VITE_ALPHA_PUBLISHABLE_KEY || '').trim()
+    : '';
+
+export const isAlphaPublishableKeyConfigured = ALPHA_PUBLISHABLE_KEY.length > 0;
+
 export function resolveApiUrl(pathOrUrl: string): string {
   if (/^https?:\/\//i.test(pathOrUrl)) {
     return pathOrUrl;
@@ -36,6 +45,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   const headers = new Headers(init?.headers);
   if (!headers.has('Content-Type') && init?.body !== undefined && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
+  }
+  if (ALPHA_PUBLISHABLE_KEY && !headers.has('X-Alpha-Publishable-Key')) {
+    headers.set('X-Alpha-Publishable-Key', ALPHA_PUBLISHABLE_KEY);
   }
 
   const res = await fetch(url, {

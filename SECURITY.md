@@ -47,9 +47,10 @@ Envelope construction and verification, including:
 
 ### Key handling and secret boundaries
 
-- any server-side secret (`GEMINI_API_KEY`, `KRAKEN_API_KEY`,
-  `KRAKEN_API_SECRET`, `ALPHA_ZONE_MNEMONIC`, `IBKR_*`) reaching the browser
-  bundle
+- any server-side secret (`GEMINI_API_KEY`, `ALPHA_SECRET_KEY`,
+  `OWNER_API_TOKEN`, `KRAKEN_API_KEY`, `KRAKEN_API_SECRET`,
+  `ALPHA_ZONE_MNEMONIC`, `IBKR_*`) reaching the browser bundle
+  (`VITE_ALPHA_PUBLISHABLE_KEY` is the browser-safe publishable key)
 - `firebase-admin` or any other privileged SDK being imported into client code
 - private key material being logged, transmitted, or persisted in plaintext
 

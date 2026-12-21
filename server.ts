@@ -101,7 +101,7 @@ try {
   firebaseAdminApp = null;
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 let seqCounter = 0;
 
@@ -2992,6 +2992,9 @@ async function startServer() {
 
   function getIntegrationCapabilities() {
     const geminiBrainReady = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const alphaPublishableKeyConfigured = Boolean(process.env.VITE_ALPHA_PUBLISHABLE_KEY?.trim());
+    const alphaSecretKeyConfigured = Boolean(process.env.ALPHA_SECRET_KEY?.trim());
+    const ownerApiTokenConfigured = Boolean(process.env.OWNER_API_TOKEN?.trim());
     const krakenKeysReady = Boolean(process.env.KRAKEN_API_KEY?.trim() && process.env.KRAKEN_API_SECRET?.trim());
     const krakenWithdrawKeyReady = Boolean(process.env.KRAKEN_WITHDRAW_KEY_NAME?.trim());
     const banxaReady = Boolean(normalizeBanxaSubdomain(process.env.BANXA_SUBDOMAIN));
@@ -3001,6 +3004,9 @@ async function startServer() {
 
     const optionalPartnerSecretsNeeded: string[] = [];
     if (!geminiBrainReady) optionalPartnerSecretsNeeded.push('GEMINI_API_KEY');
+    if (!alphaPublishableKeyConfigured) optionalPartnerSecretsNeeded.push('VITE_ALPHA_PUBLISHABLE_KEY');
+    if (!alphaSecretKeyConfigured) optionalPartnerSecretsNeeded.push('ALPHA_SECRET_KEY');
+    if (!ownerApiTokenConfigured) optionalPartnerSecretsNeeded.push('OWNER_API_TOKEN');
     if (!krakenKeysReady) optionalPartnerSecretsNeeded.push('KRAKEN_API_KEY', 'KRAKEN_API_SECRET');
     if (!krakenWithdrawKeyReady) optionalPartnerSecretsNeeded.push('KRAKEN_WITHDRAW_KEY_NAME');
     if (!banxaReady) optionalPartnerSecretsNeeded.push('BANXA_SUBDOMAIN');
@@ -3010,6 +3016,9 @@ async function startServer() {
 
     return {
       geminiBrainReady,
+      alphaPublishableKeyConfigured,
+      alphaSecretKeyConfigured,
+      ownerApiTokenConfigured,
       ilpRouterReady: true,
       firebaseAdminReady: Boolean(firebaseAdminApp),
       krakenKeysReady,
