@@ -117,12 +117,14 @@
   .skeleton-shimmer {
     position: relative;
     overflow: hidden;
+    pointer-events: none;
     background-color: rgba(148, 163, 184, 0.16);
   }
   .skeleton-shimmer::after {
     content: "";
     position: absolute;
     inset: 0;
+    pointer-events: none;
     background: linear-gradient(
       90deg,
       transparent 0%,
@@ -140,6 +142,20 @@
     background-color: #10b981;
     box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
     flex-shrink: 0;
+  }
+}
+
+/* Click/touch safety: no double-tap zoom delay, comfortable targets on touch */
+button, a, [role="button"], input, select, textarea, label {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (pointer: coarse) {
+  button, [role="button"] {
+    min-height: 40px;
+  }
+  input, select, textarea {
+    font-size: 16px; /* stops iOS auto-zoom stealing taps */
   }
 }
 

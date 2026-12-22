@@ -75,7 +75,7 @@ export const ModelViewer3D: React.FC<ModelViewer3DProps> = ({ onClose }) => {
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.display = 'block';
-      renderer.domElement.style.touchAction = 'none';
+      renderer.domElement.style.touchAction = 'pan-y'; // vertical swipe scrolls page; horizontal drag rotates
       renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
       mountEl.innerHTML = '';

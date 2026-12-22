@@ -352,6 +352,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0"
         style={{
+          pointerEvents: 'none',
           opacity: darkMode ? 0.85 : 0.5,
           backgroundImage:
             'radial-gradient(2px 2px at 12% 22%, rgba(56,189,248,.9), transparent),radial-gradient(1.5px 1.5px at 78% 14%, rgba(245,158,11,.9), transparent),radial-gradient(1.5px 1.5px at 34% 68%, rgba(129,140,248,.9), transparent),radial-gradient(2px 2px at 88% 74%, rgba(52,211,153,.85), transparent),radial-gradient(1px 1px at 56% 38%, rgba(255,255,255,.8), transparent),radial-gradient(1px 1px at 22% 88%, rgba(56,189,248,.8), transparent),radial-gradient(900px 700px at 82% 12%, rgba(56,189,248,.14), transparent 60%),radial-gradient(800px 650px at 8% 88%, rgba(129,140,248,.14), transparent 60%),radial-gradient(600px 600px at 85% 20%, transparent 58%, rgba(245,158,11,.12) 59%, transparent 60%),radial-gradient(500px 500px at 10% 85%, transparent 58%, rgba(129,140,248,.12) 59%, transparent 60%)',
@@ -363,7 +364,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
           ref={canvasRef}
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-[1] h-full w-full"
-          style={{ opacity: darkMode ? 1 : 0.75 }}
+          style={{ pointerEvents: 'none', opacity: darkMode ? 1 : 0.75 }}
         />
       )}
     </>

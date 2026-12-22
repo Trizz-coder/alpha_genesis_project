@@ -202,7 +202,7 @@ export const ChainNetwork3D: React.FC<ChainNetwork3DProps> = ({
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.display = 'block';
-      renderer.domElement.style.touchAction = 'none';
+      renderer.domElement.style.touchAction = 'pan-y'; // vertical swipe scrolls page; horizontal drag rotates
       renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
       mountEl.innerHTML = '';
