@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -47,6 +47,11 @@ import { OrderBookPanel } from './OrderBookPanel';
 import { PriceAlertsPanel } from './PriceAlertsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TokenBadge } from './TokenBadges';
+
+// Homepage hero 3D AGW coin — lazy so three never blocks first paint.
+const AgwCoin3D = lazy(() =>
+  import('../three/AgwCoin3D').then((m) => ({ default: m.AgwCoin3D }))
+);
 
 export interface ProtocolVerificationSummary {
   loading: boolean;
@@ -566,6 +571,20 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
           </div>
 
           <div className="lg:col-span-5 grid grid-cols-1 gap-3 border-t lg:border-t-0 lg:border-l border-slate-200/70 pt-6 lg:pt-0 lg:pl-8 dark:border-slate-800/80 text-xs">
+            {/* Three.js AGW coin featured in the hero (Section 18) */}
+            <Suspense
+              fallback={
+                <div className="rounded-xl border border-slate-200/70 bg-slate-950/90 p-6 text-center text-xs text-slate-400 dark:border-slate-800">
+                  Loading 3D AGW coin…
+                </div>
+              }
+            >
+              <AgwCoin3D
+                honestyLabel="Demo / App-assigned"
+                statusDetail="Spinning Three.js AGW coin — visual only. AGW keeps demo/app-assigned labeling until real reserves are verified."
+                navDisplay="Demo"
+              />
+            </Suspense>
             <div className="flex items-center justify-between border-b border-slate-200/60 pb-3 dark:border-slate-800/70 gap-2">
               <span className="text-slate-500 dark:text-slate-400">Signing Curves</span>
               <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 text-right">

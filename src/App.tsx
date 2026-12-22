@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Activity,
@@ -27,6 +27,9 @@ import {
 } from 'lucide-react';
 import { ZeroAddress } from 'ethers';
 import { AgwWrapScreen, type BasketPriceSnapshotUpdate } from './components/AgwWrapScreen';
+
+// Global Three.js ambient background — lazy so three never blocks first paint.
+const AmbientBackground3D = lazy(() => import('./three/AmbientBackground3D'));
 import { AlphaGenesisLogo } from './components/AlphaGenesisLogo';
 import {
   AlphaGenesisWallet,
@@ -2423,9 +2426,17 @@ export default function App() {
   );
 
   return (
-    <div className="aurora-canvas min-h-screen flex text-slate-900 dark:text-slate-100">
+    <div className="aurora-canvas relative min-h-screen flex text-slate-900 dark:text-slate-100">
+      {/* Global Three.js ambient background (behind content, non-interactive).
+          Paused on screens that mount their own heavy WebGL scene. */}
+      <Suspense fallback={null}>
+        <AmbientBackground3D
+          darkMode={darkMode}
+          paused={layer === 'agw_wrap' || layer === 'interledger_zone'}
+        />
+      </Suspense>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200/70 bg-white/85 backdrop-blur-xl dark:border-slate-800/80 dark:bg-[#090e1d]/85">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-20 border-r border-slate-200/70 bg-white/85 backdrop-blur-xl dark:border-slate-800/80 dark:bg-[#090e1d]/85">
         <div className="flex h-16 items-center gap-2.5 px-6 border-b border-slate-200 dark:border-slate-800">
           <AlphaGenesisLogo variant="icon" size={30} className="shrink-0" />
           <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
@@ -2612,7 +2623,7 @@ export default function App() {
       )}
 
       {/* Main Content Shell */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div className="relative z-10 flex-1 lg:pl-64 flex flex-col min-w-0">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl px-4 sm:px-8 dark:border-slate-800/80 dark:bg-[#090e1d]/80">
           <div className="flex items-center gap-3 min-w-0">
             <button
