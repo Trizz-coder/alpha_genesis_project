@@ -39,6 +39,8 @@ export interface RpcNodeEndpoint {
   url: string;
   priority: number;
   expectedGenesisHash: string;
+  label: string;
+  status: 'local-only' | 'placeholder-not-live';
 }
 
 export class GenesisVaultManager {
@@ -156,16 +158,22 @@ export const DEFAULT_SUBSTRATE_ZONE_ENDPOINTS: RpcNodeEndpoint[] = [
     url: 'http://localhost:26657',
     priority: 1,
     expectedGenesisHash: 'alphagenesiszone',
+    label: 'P1 Local only — works only on the computer running the chain',
+    status: 'local-only',
   },
   {
     url: 'https://rpc.alphagenesis.network',
     priority: 2,
     expectedGenesisHash: 'alpha-genesis-mainnet',
+    label: 'P2 Placeholder — mainnet not live',
+    status: 'placeholder-not-live',
   },
   {
     url: 'https://testnet-rpc.alphagenesis.network',
     priority: 3,
     expectedGenesisHash: 'alpha-genesis-testnet',
+    label: 'P3 Placeholder — testnet RPC not live',
+    status: 'placeholder-not-live',
   },
 ];
 

@@ -307,6 +307,14 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
           error?: string;
         }>('/api/ai/speak', { text: textToSpeak, voiceName });
         if (!json.ok || !json.audioBase64) {
+          if ('speechSynthesis' in window) {
+            const u = new SpeechSynthesisUtterance(textToSpeak);
+            u.onend = () => setSpeakingTurnId(null);
+            u.onerror = () => setSpeakingTurnId(null);
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(u);
+            return;
+          }
           setSpeakingTurnId(null);
           const msg = json.error || 'Unable to synthesize voice reply.';
           setErrorMsg(msg);
@@ -319,6 +327,14 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
         audio.onerror = () => setSpeakingTurnId(null);
         await audio.play();
       } catch (err) {
+        if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(textToSpeak);
+          u.onend = () => setSpeakingTurnId(null);
+          u.onerror = () => setSpeakingTurnId(null);
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(u);
+          return;
+        }
         setSpeakingTurnId(null);
         const msg = err instanceof Error ? err.message : 'Unable to play spoken AI response.';
         setErrorMsg(msg);

@@ -146,8 +146,8 @@ export function alphaAiConfig() {
     apiKey: process.env.ALPHA_AI_API_KEY?.trim() || '',
     baseUrl: (process.env.ALPHA_AI_BASE_URL?.trim() || 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
     model: process.env.ALPHA_AI_MODEL?.trim() || 'openrouter/free',
-    transcribeModel: process.env.ALPHA_AI_TRANSCRIBE_MODEL?.trim() || 'openai/whisper-1',
-    ttsModel: process.env.ALPHA_AI_TTS_MODEL?.trim() || 'openai/tts-1',
+    transcribeModel: process.env.ALPHA_AI_TRANSCRIBE_MODEL?.trim() || '',
+    ttsModel: process.env.ALPHA_AI_TTS_MODEL?.trim() || '',
   };
 }
 
@@ -2157,6 +2157,10 @@ async function startServer() {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
+      if (!cfg.transcribeModel) {
+        res.status(503).json({ ok: false, voiceUnavailable: true, error: 'Voice transcription is not configured on the free Alpha AI model. Type your message, or set ALPHA_AI_TRANSCRIBE_MODEL in Render Dashboard > alpha-genesis-env Environment Group to a transcription model your provider offers.' });
+        return;
+      }
       const body = (req.body || {}) as { audioBase64?: unknown; mimeType?: unknown };
       const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
       if (!audioBase64 || audioBase64.length > 6_000_000) {
@@ -2178,8 +2182,8 @@ async function startServer() {
       let json: any = null;
       try { json = JSON.parse(raw); } catch { /* plain text */ }
       if (!resp.ok) {
-        throw new AlphaAiHttpError(resp.status === 429 || resp.status === 503 ? resp.status : 502,
-          json?.error?.message || 'Voice transcription is not available on the configured Alpha AI provider/model (set ALPHA_AI_TRANSCRIBE_MODEL in Render Dashboard > alpha-genesis-env Environment Group).');
+        throw new AlphaAiHttpError(resp.status === 429 ? 429 : 503,
+          'Voice transcription is not available on the configured Alpha AI provider/model (set ALPHA_AI_TRANSCRIBE_MODEL in Render Dashboard > alpha-genesis-env Environment Group).');
       }
       const transcript = typeof json?.text === 'string' ? json.text.trim() : raw.trim();
       if (!transcript) {
@@ -2201,6 +2205,10 @@ async function startServer() {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
+      if (!cfg.ttsModel) {
+        res.status(503).json({ ok: false, voiceUnavailable: true, useBrowserVoice: true, error: 'Server voice is not configured on the free Alpha AI model — using your browser voice instead. To use a provider voice, set ALPHA_AI_TTS_MODEL in Render Dashboard > alpha-genesis-env Environment Group to a speech model your provider offers.' });
+        return;
+      }
       const body = (req.body || {}) as { text?: unknown; voiceName?: unknown };
       const rawText = typeof body.text === 'string' ? body.text : '';
       const cleanText = rawText.replace(/[`*_#>-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1800);
@@ -2217,13 +2225,12 @@ async function startServer() {
       });
       if (!resp.ok) {
         const raw = await resp.text();
-        let msg = 'Speech synthesis is not available on the configured Alpha AI provider/model (set ALPHA_AI_TTS_MODEL in Render Dashboard > alpha-genesis-env Environment Group).';
-        try { msg = JSON.parse(raw)?.error?.message || msg; } catch { /* keep */ }
-        throw new AlphaAiHttpError(resp.status === 429 || resp.status === 503 ? resp.status : 502, msg);
+        const msg = 'Server voice is not available on the configured Alpha AI provider/model — using your browser voice instead. Check ALPHA_AI_TTS_MODEL in Render Dashboard > alpha-genesis-env Environment Group.';
+        throw new AlphaAiHttpError(resp.status === 429 ? 429 : 503, msg);
       }
       const audioBase64 = Buffer.from(await resp.arrayBuffer()).toString('base64');
       if (!audioBase64) {
-        res.status(502).json({ ok: false, error: 'TTS model returned no audio output.' });
+        res.status(503).json({ ok: false, voiceUnavailable: true, useBrowserVoice: true, error: 'Server voice returned no audio — using your browser voice instead.' });
         return;
       }
       res.json({ ok: true, model: cfg.ttsModel, provider: 'Alpha AI Brain (open model)', voiceName: safeVoice, mimeType: 'audio/mpeg', audioBase64 });

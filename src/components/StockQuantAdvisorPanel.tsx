@@ -471,12 +471,12 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
 
   const toggleSpeakTurn = async (turnId: string, text: string) => {
     if (speakingTurnId === turnId) {
-      audioPlayerRef.current?.pause();
+      audioPlayerRef.current?.pause(); if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       audioPlayerRef.current = null;
       setSpeakingTurnId(null);
       return;
     }
-    audioPlayerRef.current?.pause();
+    audioPlayerRef.current?.pause(); if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setSpeakingTurnId(turnId);
     try {
       const json = await postAiJson<{ ok?: boolean; audioBase64?: string; mimeType?: string; error?: string }>(
@@ -484,6 +484,14 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
         { text, voiceName: 'Kore' }
       );
       if (!json.ok || !json.audioBase64) {
+        if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(text);
+          u.onend = () => setSpeakingTurnId(null);
+          u.onerror = () => setSpeakingTurnId(null);
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(u);
+          return;
+        }
         setSpeakingTurnId(null);
         setAiError(json.error || 'Unable to generate voice reply.');
         return;
@@ -494,6 +502,14 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
       audio.onerror = () => setSpeakingTurnId(null);
       await audio.play();
     } catch (err) {
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(text);
+        u.onend = () => setSpeakingTurnId(null);
+        u.onerror = () => setSpeakingTurnId(null);
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+        return;
+      }
       setSpeakingTurnId(null);
       setAiError(err instanceof Error ? err.message : 'Voice playback failed.');
     }
@@ -930,7 +946,7 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  audioPlayerRef.current?.pause();
+                  audioPlayerRef.current?.pause(); if ('speechSynthesis' in window) window.speechSynthesis.cancel();
                   setSpeakingTurnId(null);
                   setAiThread([]);
                 }}
