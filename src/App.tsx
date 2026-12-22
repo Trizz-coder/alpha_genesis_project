@@ -261,7 +261,7 @@ export default function App() {
   const [cryptoState, setCryptoState] = useState<CryptoAppState>(() => loadCryptoAppState());
   const [presetDexAsset, setPresetDexAsset] = useState<CryptoSymbol | undefined>(undefined);
   const [markets, setMarkets] = useState<MarketAsset[]>(DEFAULT_MARKETS);
-  const [marketSource, setMarketSource] = useState<'coingecko-live' | 'offline-reference'>('offline-reference');
+  const [marketSource, setMarketSource] = useState<'coingecko-live' | 'coinbase-live' | 'offline-reference'>('offline-reference');
   const [loadingMarkets, setLoadingMarkets] = useState(false);
   const [streamEnabled, setStreamEnabled] = useState(true);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('closed');
@@ -765,14 +765,13 @@ export default function App() {
     setLoadingMarkets(true);
     try {
       const data = await fetchJson<{
-        source?: 'coingecko-live' | 'offline-reference';
+        source?: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
         assets?: MarketAsset[];
       }>('/api/crypto/markets');
       if (Array.isArray(data.assets) && data.assets.length > 0) {
         setMarkets(data.assets);
-        const isLive = data.source === 'coingecko-live';
-        setMarketSource(isLive ? 'coingecko-live' : 'offline-reference');
-        if (!isLive) {
+        setMarketSource(data.source === 'coingecko-live' || data.source === 'coinbase-live' ? data.source : 'offline-reference');
+        if (data.source === 'offline-reference') {
           recordError('Crypto Price Feed', 'CoinGecko live fetch fell back to offline reference snapshot.');
         }
       }
@@ -1271,7 +1270,7 @@ export default function App() {
 
     const feedHealthy =
       isOnline &&
-      (streamStatus === 'open' || (!streamEnabled && marketSource === 'coingecko-live'));
+      (streamStatus === 'open' || (!streamEnabled && marketSource !== 'offline-reference'));
 
     if (outageInfoRef.current.active && feedHealthy) {
       const startedAt = outageInfoRef.current.startedAt;
@@ -2522,7 +2521,7 @@ export default function App() {
             <div className="font-medium text-slate-700 dark:text-slate-300">{layerLabel}</div>
             <div className="font-mono">
               {layer === 'website'
-                ? `${marketSource === 'coingecko-live' ? 'CoinGecko Live' : 'Local Reference'} · 7 pairs`
+                ? `${marketSource !== 'offline-reference' ? 'CoinGecko Live' : 'Local Reference'} · 7 pairs`
                 : layer === 'wallet'
                   ? connectedWalletAddresses
                     ? `${shortAddr(connectedWalletAddresses.ethereum.address)} · 6 chains`

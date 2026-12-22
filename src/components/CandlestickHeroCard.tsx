@@ -37,7 +37,7 @@ interface CandlestickHeroCardProps {
   selectedAsset?: MarketAsset;
   currentPrice: number;
   priceDecimals: number;
-  marketSource: 'coingecko-live' | 'offline-reference';
+  marketSource: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
   streamEnabled: boolean;
   streamStatus: StreamStatus;
   isOnline: boolean;
@@ -132,7 +132,10 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
       const prevClose = i > 0 ? slice[i - 1].close : b.open ?? b.close;
       const open = typeof b.open === 'number' && b.open > 0 ? b.open : prevClose;
       // Anchor the rightmost live candle cleanly to live spot price without jumping older candles
-      const isLast = i === slice.length - 1 && currentPrice > 0;
+      // Only anchor last candle to spot when they agree. A stale offline spot
+      // price far from live candles otherwise creates a giant spike that
+      // squashes every real candle to the bottom of the chart.
+      const isLast = i === slice.length - 1 && currentPrice > 0 && b.close > 0 && Math.abs(currentPrice - b.close) / b.close < 0.15;
       const close = isLast ? currentPrice : b.close;
       const high = Math.max(b.high, open, close);
       const low = Math.min(b.low, open, close);
@@ -186,10 +189,12 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
   const activeCandle =
     hoverIdx !== null && candles[hoverIdx] ? candles[hoverIdx] : candles[candles.length - 1];
 
+  const lastCandleClose = candles[candles.length - 1]?.close ?? 0;
+  const priceMismatch = currentPrice > 0 && lastCandleClose > 0 && Math.abs(currentPrice - lastCandleClose) / lastCandleClose >= 0.15;
   const isLiveFeed =
     selectedSymbol !== 'AGW' &&
     isOnline &&
-    (streamStatus === 'open' || marketSource === 'coingecko-live');
+    (streamStatus === 'open' || marketSource !== 'offline-reference');
 
   const feedReconnecting =
     !isOnline ||
@@ -516,6 +521,11 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
             </div>
           )}
 
+          {activeTab === 'Chart' && priceMismatch && (
+            <div className="rounded-xl border border-amber-500/45 bg-amber-500/12 px-3.5 py-2.5 text-xs text-amber-950 dark:text-amber-200">
+              Spot quote (${currentPrice.toLocaleString('en-US', { maximumFractionDigits: priceDecimals })}) disagrees with chart candles (${lastCandleClose.toLocaleString('en-US', { maximumFractionDigits: priceDecimals })}) — chart is scaled to candles; spot is likely delayed/reference. Tap Retry to refresh.
+            </div>
+          )}
           {activeTab === 'Chart' && (
             <>
               {/* Chart Toolbar: Timeframe Chips (1m, 5m, 15m, 1h, 4h, 1d) + Clean Tool Icons */}
@@ -599,6 +609,11 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
               <div className="glass-subpanel rounded-xl p-2 sm:p-3 h-72 sm:h-80 w-full relative">
                 {loadingBars && candles.length === 0 ? (
                   <div className="h-full w-full rounded-lg skeleton-shimmer" />
+                ) : candles.length === 0 ? (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-500 dark:text-slate-400">
+                    <span>No chart data for {selectedSymbol} · {timeframe} yet.</span>
+                    <button type="button" onClick={onRetryFeed} className="rounded-lg border border-teal-500/50 bg-teal-500/15 px-3 py-1.5 font-semibold text-teal-700 dark:text-teal-200">Retry chart</button>
+                  </div>
                 ) : (
                   <svg
                     viewBox={`0 0 ${svgW} ${svgH}`}
@@ -684,7 +699,7 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
                     )}
 
                     {/* Glowing Live Current-Price Marker Line & Ladder Pill */}
-                    {currentPrice > 0 && (
+                    {currentPrice > 0 && !priceMismatch && (
                       <g>
                         <line
                           x1={padLeft}
@@ -942,7 +957,7 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
               }`}
             >
               <TrendingUp className="h-4 w-4 shrink-0" />
-              <span>Buy / Long</span>
+              <span>Buy (Spot)</span>
             </button>
             <button
               type="button"
@@ -954,12 +969,12 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
               }`}
             >
               <TrendingDown className="h-4 w-4 shrink-0" />
-              <span>Sell / Short</span>
+              <span>Sell (Spot)</span>
             </button>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
             <Activity className="inline h-3 w-3 mr-1 text-teal-500" />
-            Paper trade (Spot only) — no margin, futures, or options. Tapping primes the Spot Order Ticket with live pricing.
+            Paper trade (Spot only) — no margin, futures, or options. Tapping Buy/Sell primes the Spot Order Ticket below with current pricing ({isLiveFeed ? 'LIVE' : 'DELAYED / reference'}).
           </p>
         </div>
       </div>

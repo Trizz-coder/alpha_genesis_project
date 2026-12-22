@@ -98,7 +98,7 @@ export interface CashOutInvestProps {
   onToggleLive?: (enabled: boolean) => void;
   onReceipt?: (receipt: Receipt) => void;
   stockQuotes?: StockQuoteItem[];
-  marketSource?: 'coingecko-live' | 'offline-reference';
+  marketSource?: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
   receipts?: Receipt[];
   walletAddresses?: WalletAddresses | null;
   signingSession?: BuiltInWalletSigningSession | null;
@@ -767,7 +767,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
         label: 'App-assigned (pegged to ETH)',
       };
     }
-    if (typeof livePx === 'number' && livePx > 0 && marketSource === 'coingecko-live') {
+    if (typeof livePx === 'number' && livePx > 0 && marketSource !== 'offline-reference') {
       return { price: livePx, isLive: true, label: 'Live' };
     }
     if (typeof livePx === 'number' && livePx > 0) {

@@ -9,7 +9,7 @@ export interface MarketTick {
 export type TickListener = (tick: MarketTick) => void;
 export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
-export type MarketSource = 'coingecko-live' | 'offline-reference';
+export type MarketSource = 'coingecko-live' | 'coinbase-live' | 'offline-reference';
 
 export interface MarketAssetSnapshot {
   symbol: string;
@@ -158,7 +158,7 @@ export function findPrice(
 }
 
 export function isLive(snapshot: MarketSnapshot): boolean {
-  return snapshot.source === 'coingecko-live';
+  return snapshot.source !== 'offline-reference';
 }
 
 const BACKOFF_SCHEDULE_MS = [2000, 5000, 10000];

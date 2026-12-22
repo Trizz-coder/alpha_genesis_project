@@ -269,7 +269,7 @@ export function logChartOutageRecovered(
 }
 
 export function evaluateSystemScreensHealth(params: {
-  marketSource: 'coingecko-live' | 'offline-reference';
+  marketSource: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
   streamStatus: string;
   walletConnected: boolean;
   stocksLiveCount: number;
@@ -282,7 +282,7 @@ export function evaluateSystemScreensHealth(params: {
   codeAudit: CodeAuditResult | null;
   recentErrorsCount: number;
 }): DoctorScreenStatus[] {
-  const priceLive = params.marketSource === 'coingecko-live' || params.streamStatus === 'open';
+  const priceLive = params.marketSource !== 'offline-reference' || params.streamStatus === 'open';
   const stocksOk = params.stocksLiveCount > 0 && !params.stocksError;
   const dupCount =
     (params.codeAudit?.exactDuplicates.length ?? 0) +

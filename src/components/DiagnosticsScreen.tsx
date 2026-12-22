@@ -17,7 +17,7 @@ export interface AppErrorLogEntry {
 }
 
 interface DiagnosticsScreenProps {
-  marketSource: 'coingecko-live' | 'offline-reference';
+  marketSource: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
   streamEnabled: boolean;
   streamStatus: StreamStatus;
   lastTickAt: string | null;
@@ -65,7 +65,7 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
     void checkServer();
   }, []);
 
-  const priceFeedLive = marketSource === 'coingecko-live' || streamStatus === 'open';
+  const priceFeedLive = marketSource !== 'offline-reference' || streamStatus === 'open';
   const enabledBotsCount =
     botsState.signalBots.filter((b) => b.enabled).length + (botsState.arbitrageBot.enabled ? 1 : 0);
   const gate = checkLiveTradingTripleGate({
@@ -120,7 +120,7 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
             <span>{priceFeedLive ? 'Live' : 'Offline (Cached)'}</span>
           </div>
           <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 font-mono tabular-nums">
-            <div>Source: {marketSource === 'coingecko-live' ? 'CoinGecko Live' : 'Offline Cache'}</div>
+            <div>Source: {marketSource === 'coingecko-live' ? 'CoinGecko Live' : marketSource === 'coinbase-live' ? 'Coinbase Live' : 'Offline Cache'}</div>
             <div>Stream: {streamEnabled ? streamStatus : 'Paused'}</div>
             <div>Last tick: {lastTickAt || 'No ticks yet'}</div>
           </div>

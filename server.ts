@@ -495,7 +495,7 @@ async function startServer() {
 
   let marketCache: {
     fetchedAt: number;
-    source: 'coingecko-live' | 'offline-reference';
+    source: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
     assets: MarketAssetSnapshot[];
   } | null = null;
 
@@ -518,7 +518,7 @@ async function startServer() {
 
   async function fetchMarketSnapshot(forceRefresh = false): Promise<{
     fetchedAt: number;
-    source: 'coingecko-live' | 'offline-reference';
+    source: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
     assets: MarketAssetSnapshot[];
   }> {
     const now = Date.now();
@@ -631,6 +631,33 @@ async function startServer() {
       }
       return marketCache;
     } catch {
+      // CoinGecko failed/rate-limited: fall back to Coinbase public stats (same
+      // venue as the candlestick chart) before stale offline reference prices.
+      // Stale fallback prices vs live candles broke the chart scale (huge spike).
+      try {
+        const pairs: Record<string, string> = { BTC: 'BTC-USD', ETH: 'ETH-USD', SOL: 'SOL-USD', DOT: 'DOT-USD', ATOM: 'ATOM-USD', USDC: 'USDC-USD' };
+        const entries = await Promise.all(Object.entries(pairs).map(async ([symbol, product]) => {
+          const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 3500);
+          try {
+            const r = await fetch(`https://api.exchange.coinbase.com/products/${product}/stats`, { signal: ctrl.signal, headers: { Accept: 'application/json', 'User-Agent': 'AlphaGenesis/1.0' } });
+            if (!r.ok) return null;
+            const s = (await r.json()) as { last?: string; open?: string; volume?: string };
+            const last = Number(s.last); const open = Number(s.open); const vol = Number(s.volume);
+            if (!Number.isFinite(last) || last <= 0) return null;
+            return { symbol, priceUsd: last, change24h: open > 0 ? ((last - open) / open) * 100 : 0, volume24hUsd: Number.isFinite(vol) ? vol * last : 0 };
+          } catch { return null; } finally { clearTimeout(timer); }
+        }));
+        const bySymbol = new Map(entries.filter(Boolean).map((e) => [e!.symbol, e!]));
+        if (bySymbol.has('BTC') && bySymbol.has('ETH')) {
+          const assets = FALLBACK_ASSETS.map((a) => {
+            const live = bySymbol.get(a.symbol === 'AGW' ? 'ETH' : a.symbol);
+            return live ? { ...a, priceUsd: live.priceUsd, change24h: Number(live.change24h.toFixed(2)), volume24hUsd: live.volume24hUsd || a.volume24hUsd } : a;
+          });
+          marketCache = { fetchedAt: now, source: 'coinbase-live', assets };
+          for (const a of assets) latestTicks.set(a.symbol, { symbol: a.symbol, price: a.priceUsd, changePercent: a.change24h, volume: a.volume24hUsd, timestamp: now });
+          return marketCache;
+        }
+      } catch { /* fall through to offline reference */ }
       marketCache = { fetchedAt: now, source: 'offline-reference', assets: FALLBACK_ASSETS };
       return marketCache;
     }

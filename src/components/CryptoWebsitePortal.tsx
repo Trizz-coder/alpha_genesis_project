@@ -72,7 +72,7 @@ export interface ProtocolVerificationSummary {
 
 interface CryptoWebsitePortalProps {
   markets: MarketAsset[];
-  marketSource: 'coingecko-live' | 'offline-reference';
+  marketSource: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
   loadingMarkets: boolean;
   streamEnabled: boolean;
   streamStatus: StreamStatus;
@@ -398,6 +398,9 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
       setOrderNotice({ ok: false, text: 'Enter a valid token quantity and price.' });
       return;
     }
+    const estTotal = qty * effectivePx; const estFee = estTotal * 0.001;
+    if (orderSide === 'BUY' && estTotal + estFee > cryptoState.fiatUsdBalance) { setOrderNotice({ ok: false, text: `Not enough paper cash: need $${(estTotal + estFee).toLocaleString('en-US', { maximumFractionDigits: 2 })} incl. est. fee, have $${cryptoState.fiatUsdBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}.` }); return; }
+    if (orderSide === 'SELL' && qty > heldUnits) { setOrderNotice({ ok: false, text: `Not enough paper ${selectedSymbol}: trying to sell ${qty}, held ${heldUnits}. Spot only — no shorting.` }); return; }
     const res = onPlaceAdvancedOrder({
       symbol: selectedSymbol,
       side: orderSide,
@@ -800,13 +803,13 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
             Market Data Source
           </div>
           <div className="mt-2 flex items-center gap-2 font-mono text-2xl font-bold text-slate-900 dark:text-slate-50">
-            {isOnline && (marketSource === 'coingecko-live' || streamStatus === 'open') && (
+            {isOnline && (marketSource !== 'offline-reference' || streamStatus === 'open') && (
               <span className="live-glow-dot" aria-hidden="true" />
             )}
             <span>
               {!isOnline
                 ? 'Reconnecting'
-                : marketSource === 'coingecko-live' || streamStatus === 'open'
+                : marketSource !== 'offline-reference' || streamStatus === 'open'
                   ? 'Live'
                   : 'Offline'}
             </span>
@@ -814,8 +817,8 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             {!isOnline
               ? 'Network offline — waiting to reconnect'
-              : marketSource === 'coingecko-live'
-                ? 'CoinGecko Live Feed'
+              : marketSource !== 'offline-reference'
+                ? marketSource === 'coinbase-live' ? 'Coinbase Live Feed' : 'CoinGecko Live Feed'
                 : 'Offline Reference Cache'}
             {lastTickAt ? ` · ${lastTickAt}` : ''}
           </div>
@@ -909,7 +912,7 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
                           : '';
                     const isLiveAsset =
                       (asset.symbol !== 'AGW' &&
-                        (marketSource === 'coingecko-live' || streamStatus === 'open')) ||
+                        (marketSource !== 'offline-reference' || streamStatus === 'open')) ||
                       (asset.symbol === 'AGW' && agwBasketLive);
                     return (
                       <tr
@@ -1039,11 +1042,21 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
             recommendation={recommendation}
             orderSide={orderSide}
             onQuickActionSide={(side) => {
+              // Prime the spot paper ticket: side, market type, current price,
+              // sensible qty if blank/invalid, visible confirmation, scroll+focus.
               setOrderSide(side);
-              setOrderNotice(null);
-              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                ticketPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              setOrderType('MARKET');
+              setTimeInForce('GTC');
+              if (currentPrice > 0) {
+                setOrderLimitPrice(currentPrice.toFixed(priceDecimals));
+                setLimitPriceManuallyEdited(false);
               }
+              if (!(Number(orderQty) > 0)) setOrderQty(selectedSymbol === 'BTC' ? '0.025' : selectedSymbol === 'ETH' || selectedSymbol === 'AGW' ? '0.5' : '10');
+              setOrderNotice({ ok: true, text: `Spot paper ticket primed: ${side} ${selectedSymbol} at $${currentPrice.toLocaleString('en-US', { maximumFractionDigits: priceDecimals })} (${marketSource !== 'offline-reference' && isOnline ? 'LIVE' : 'DELAYED / reference'}). Review quantity, then place paper order.` });
+              requestAnimationFrame(() => {
+                ticketPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                ticketPanelRef.current?.querySelector<HTMLInputElement>('input[type="number"]')?.focus({ preventScroll: true });
+              });
             }}
             onLoadSuggestion={handleLoadSuggestion}
             onOpenDex={() => onOpenAppSection('claims', selectedSymbol)}
@@ -1065,7 +1078,7 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
             </span>
           </div>
 
-          {/* Buy / Long & Sell / Short */}
+          {/* Buy (Spot) & Sell (Spot) */}
           <div className="grid grid-cols-2 gap-2">
             {(['BUY', 'SELL'] as TradeSide[]).map((sideOption) => (
               <button
@@ -1083,7 +1096,7 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
                     : 'border border-slate-300 bg-white/80 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300'
                 }`}
               >
-                {sideOption === 'BUY' ? 'Buy / Long' : 'Sell / Short'}
+                {sideOption === 'BUY' ? 'Buy (Spot)' : 'Sell (Spot)'}
               </button>
             ))}
           </div>
@@ -1260,7 +1273,15 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-slate-400">Live Spot Quote</span>
+                <span className="text-slate-500 dark:text-slate-400">Est. Fee (0.10%)</span>
+                <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">${(estimatedTotal * 0.001).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Paper Cash / Held</span>
+                <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">${cryptoState.fiatUsdBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })} / {heldUnits.toLocaleString('en-US', { maximumFractionDigits: 4 })} {selectedSymbol}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Spot Quote ({marketSource !== 'offline-reference' && isOnline ? 'LIVE' : 'DELAYED / reference'})</span>
                 <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
                   ${currentPrice.toLocaleString('en-US', { minimumFractionDigits: priceDecimals, maximumFractionDigits: priceDecimals })}
                 </span>
@@ -1276,7 +1297,7 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
                   : 'bg-rose-600 hover:bg-rose-500'
               }`}
             >
-              Review &amp; Execute Paper {orderType.replace('_', ' ')} ({orderSide === 'BUY' ? 'Buy / Long' : 'Sell / Short'})
+              Review &amp; Execute Paper {orderType.replace('_', ' ')} ({orderSide === 'BUY' ? 'Buy (Spot)' : 'Sell (Spot)'})
             </button>
 
             {orderNotice && (
@@ -1302,7 +1323,7 @@ export const CryptoWebsitePortal: React.FC<CryptoWebsitePortalProps> = ({
                       <TrendingDown className="h-3.5 w-3.5 text-rose-500" />
                     )}
                     <span>
-                      {lastTradeResult.symbol} · {lastTradeResult.side === 'BUY' ? 'Buy / Long' : 'Sell / Short'}
+                      {lastTradeResult.symbol} · {lastTradeResult.side === 'BUY' ? 'Buy (Spot)' : 'Sell (Spot)'}
                     </span>
                     <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-300">
                       Paper trade

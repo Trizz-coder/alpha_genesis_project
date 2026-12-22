@@ -29,7 +29,7 @@ import {
 interface OpsDoctorScreenProps {
   doctorState: AppDoctorState;
   screenStatuses: DoctorScreenStatus[];
-  marketSource: 'coingecko-live' | 'offline-reference';
+  marketSource: 'coingecko-live' | 'coinbase-live' | 'offline-reference';
   streamEnabled: boolean;
   streamStatus: StreamStatus;
   lastTickAt: string | null;
@@ -66,7 +66,7 @@ export const OpsDoctorScreen: React.FC<OpsDoctorScreenProps> = ({
       .catch(() => setServerKeys({ ...UNCHECKED_SERVER_KEYS, checked: true }));
   }, []);
 
-  const priceLive = marketSource === 'coingecko-live' || streamStatus === 'open';
+  const priceLive = marketSource !== 'offline-reference' || streamStatus === 'open';
   const enabledBotsCount =
     botsState.signalBots.filter((b) => b.enabled).length + (botsState.arbitrageBot.enabled ? 1 : 0);
   const gate = checkLiveTradingTripleGate({
