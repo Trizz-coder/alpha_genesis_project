@@ -53,6 +53,8 @@ import { IlpRouterWorkspace } from './components/IlpRouterWorkspace';
 import { InterledgerZoneScreen } from './components/InterledgerZoneScreen';
 import { OpsDoctorScreen } from './components/OpsDoctorScreen';
 import { SiOrchestrationPanel } from './components/SiOrchestrationPanel';
+import { GrowthPanel } from './components/GrowthPanel';
+import { DemoPoolPanel } from './components/DemoPoolPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SecurityAudit } from './components/SecurityAudit';
@@ -229,6 +231,7 @@ type RuntimeLayer =
   | 'cash_out_invest'
   | 'ops_doctor'
   | 'si_agents'
+  | 'growth'
   | 'stocks'
   | 'bots'
   | 'agw_wrap'
@@ -1805,6 +1808,8 @@ export default function App() {
           ? [{ id: 'vault', label: 'App Doctor (Ops AI)', icon: Stethoscope }]
           : layer === 'si_agents'
             ? [{ id: 'vault', label: 'SI Agent Orchestration', icon: Bot }]
+            : layer === 'growth'
+              ? [{ id: 'vault', label: 'Waitlist, Leaderboard & Premium', icon: Bot }]
           : layer === 'stocks'
             ? [{ id: 'vault', label: 'Stocks & Indices (Paper)', icon: LineChartIcon }]
             : layer === 'bots'
@@ -1856,6 +1861,8 @@ export default function App() {
             ? 'App Doctor (Ops AI)'
             : layer === 'si_agents'
               ? 'SI Agent Orchestration'
+              : layer === 'growth'
+                ? 'Waitlist, Leaderboard & Premium'
             : layer === 'stocks'
               ? 'Stock Market (Paper)'
               : layer === 'bots'
@@ -2001,6 +2008,7 @@ export default function App() {
     'agw_wrap',
     'ops_doctor',
     'si_agents',
+    'growth',
     'diagnostics',
     'crypto',
     'substrate',
@@ -2418,6 +2426,7 @@ export default function App() {
     { id: 'agw_wrap', label: 'AGW Wrap Vault' },
     { id: 'ops_doctor', label: 'App Doctor (Ops AI)' },
     { id: 'si_agents', label: 'SI Agent Orchestration' },
+    { id: 'growth', label: 'Waitlist, Leaderboard & Premium' },
     { id: 'diagnostics', label: 'Diagnostics & Status' },
     { id: 'crypto', label: 'Crypto App Suite' },
     { id: 'substrate', label: 'Substrate FRAME Pallet' },
@@ -3593,6 +3602,30 @@ export default function App() {
               onOpenAccount={() => setAccountPanelOpen(true)}
             />
           )}
+
+          {/* WAITLIST, PAPER LEADERBOARD & PREMIUM */}
+          {layer === 'growth' && (
+            <GrowthPanel
+              alphaUser={alphaUser}
+              onOpenAccount={() => setAccountPanelOpen(true)}
+              paperSnapshot={(() => {
+                const holdingsValue = Object.entries(stocksPaperState.holdings).reduce(
+                  (sum, [sym, pos]) => {
+                    const px = stocksQuotes.find((q) => q.symbol === sym)?.price ?? pos.avgCost;
+                    return sum + pos.shares * px;
+                  },
+                  0
+                );
+                const paperEquity = stocksPaperState.paperCashUsd + holdingsValue;
+                return {
+                  paperEquity,
+                  paperPnlPct: ((paperEquity - 50000) / 50000) * 100,
+                  trades: stocksPaperState.trades.length,
+                };
+              })()}
+            />
+          )}
+          {layer === 'growth' && <DemoPoolPanel />}
 
           {/* DIAGNOSTICS & STATUS */}
           {layer === 'diagnostics' && (

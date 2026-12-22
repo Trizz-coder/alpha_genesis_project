@@ -25,6 +25,9 @@ export interface SiAgentDeps {
   brainModel: () => string;
   persona: () => string;
   sevenAlgorithmsContext: string;
+  checkAgentAllowance?: (
+    req: express.Request
+  ) => Promise<{ ok: boolean; error?: string; plan?: string; limit?: number | null }>;
   chatCompletion: (params: {
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
     temperature?: number;
@@ -87,7 +90,7 @@ interface AuditEntry {
   agent: string;
   actor: string;
   auth: string;
-  outcome: 'proposed' | 'blocked_kill_switch' | 'brain_not_configured' | 'error' | 'kill_switch_toggled';
+  outcome: 'proposed' | 'blocked_kill_switch' | 'brain_not_configured' | 'plan_limit' | 'error' | 'kill_switch_toggled';
   taskPreview: string;
 }
 const auditLog: AuditEntry[] = [];
@@ -590,6 +593,15 @@ export function registerSiAgentRoutes(app: express.Express, deps: SiAgentDeps): 
         error: `Alpha AI Brain key not configured — add ALPHA_AI_API_KEY in ${SECRETS_LOCATION}. Agent routes are wired and will answer once the key is in.`,
       });
       return;
+    }
+
+    if (deps.checkAgentAllowance) {
+      const allowance = await deps.checkAgentAllowance(req);
+      if (!allowance.ok) {
+        audit({ ...baseAudit, outcome: 'plan_limit' });
+        res.status(429).json({ ok: false, runId, error: allowance.error, plan: allowance.plan, limit: allowance.limit });
+        return;
+      }
     }
 
     try {

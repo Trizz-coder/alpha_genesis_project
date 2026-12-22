@@ -116,3 +116,24 @@ Envelope construction and verification, including:
 
 Please allow a reasonable period to release a fix before any public
 disclosure of a reported issue.
+
+## Growth layer (waitlist, paper leaderboard, premium)
+
+- Waitlist/referrals, paper leaderboard, plans, and AI usage live in
+  PostgreSQL (`alpha_waitlist`, `alpha_paper_leaderboard`, `alpha_user_plans`,
+  `alpha_ai_usage`) via `DATABASE_URL`. Public waitlist stats expose counts
+  only; the full list and plan changes are owner-session only.
+- Leaderboard is PAPER/DEMO only with server sanity caps. Past paper
+  performance is not profit and guarantees nothing. No AGW is sold.
+- Premium gating: free/premium/owner plans with daily AI/agent limits
+  (`FREE_AI_DAILY_LIMIT`, `PREMIUM_AI_DAILY_LIMIT`, `FREE_AGENT_DAILY_LIMIT`,
+  `PREMIUM_AGENT_DAILY_LIMIT`); owner is unlimited. Premium is tool access,
+  never a promise of profit or returns.
+- Stripe is a placeholder: `POST /api/premium/checkout` returns 503 until
+  `STRIPE_SECRET_KEY` + `STRIPE_PREMIUM_PRICE_ID` are set in Render
+  Dashboard > alpha-genesis-env Environment Group. No fake payments; values
+  never go in code, chat, or the browser (except the publishable key).
+- Demo AMM pool (AGW/USDC) is a front-end simulator with pretend balances:
+  no mainnet, no real funds, no AGW sale. Real liquidity requires the launch
+  roadmap (testnet deploy, audit, FINTRAC/securities legal advice, seed
+  capital, locked liquidity, licensed channels) — all currently not done.

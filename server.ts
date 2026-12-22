@@ -18,6 +18,7 @@ import {
   sessionFromRequest,
 } from './server/alphaAuth.ts';
 import { registerSiAgentRoutes, siKeysStatus } from './server/siAgents.ts';
+import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
 import { AlphaGenesisIlpRouter } from './ilp/alphaGenesisIlpRouter.ts';
@@ -296,6 +297,8 @@ async function startServer() {
   });
 
   registerAlphaAuthRoutes(app);
+  // Waitlist/referrals, PAPER leaderboard, premium gating (Stripe placeholder).
+  registerGrowthRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {
@@ -1488,6 +1491,7 @@ async function startServer() {
     persona: alphaAiPersona,
     sevenAlgorithmsContext: SEVEN_ALGORITHMS_CONTEXT,
     chatCompletion: alphaAiChatCompletion,
+    checkAgentAllowance: (req) => consumeAiAllowance(req, 'agent'),
   });
 
   const aiAnalyzeRouter = express.Router();
@@ -1581,6 +1585,11 @@ async function startServer() {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
+      const allowance = await consumeAiAllowance(req, 'ai');
+      if (!allowance.ok) {
+        res.status(429).json({ ok: false, error: allowance.error, plan: allowance.plan, limit: allowance.limit });
+        return;
+      }
 
       const safeModule = typeof module === 'string' ? module.trim() : 'portfolio';
       const safeQuestion =
@@ -1665,6 +1674,11 @@ async function startServer() {
     try {
       if (!alphaAiConfig().apiKey) {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
+        return;
+      }
+      const allowance = await consumeAiAllowance(req, 'ai');
+      if (!allowance.ok) {
+        res.status(429).json({ ok: false, error: allowance.error, plan: allowance.plan, limit: allowance.limit });
         return;
       }
 
