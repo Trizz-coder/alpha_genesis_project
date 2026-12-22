@@ -20,12 +20,38 @@ export const AlphaAccountPanel: React.FC<AlphaAccountPanelProps> = ({ open, onCl
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Tri-state: null = checking/unknown (status request failed, e.g.
+  // server waking) — never show "not configured" for unknown. Only an
+  // explicit false from the server may show the DATABASE_URL warning.
   const [dbConfigured, setDbConfigured] = useState<boolean | null>(null);
+  const [statusChecked, setStatusChecked] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+
+  const checkStatus = async () => {
+    setStatusChecked(false);
+    const s = await fetchAccountsStatus(setProgress);
+    setDbConfigured(s.configured);
+    setStatusChecked(true);
+    setProgress(null);
+  };
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    void fetchAccountsStatus().then((s) => setDbConfigured(s.configured));
+    setProgress(null);
+    let cancelled = false;
+    setStatusChecked(false);
+    void fetchAccountsStatus((msg) => {
+      if (!cancelled) setProgress(msg);
+    }).then((s) => {
+      if (cancelled) return;
+      setDbConfigured(s.configured);
+      setStatusChecked(true);
+      setProgress(null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   if (!open) return null;
@@ -34,11 +60,14 @@ export const AlphaAccountPanel: React.FC<AlphaAccountPanelProps> = ({ open, onCl
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setProgress(null);
     try {
       const user =
         mode === 'register'
-          ? await registerAlphaAccount({ name: name.trim() || undefined, email, password })
-          : await loginAlphaAccount({ email, password });
+          ? await registerAlphaAccount({ name: name.trim() || undefined, email, password }, setProgress)
+          : await loginAlphaAccount({ email, password }, setProgress);
+      setDbConfigured(true);
+      setStatusChecked(true);
       setPassword('');
       onSignedIn(user);
       onClose();
@@ -46,6 +75,7 @@ export const AlphaAccountPanel: React.FC<AlphaAccountPanelProps> = ({ open, onCl
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -69,6 +99,17 @@ export const AlphaAccountPanel: React.FC<AlphaAccountPanelProps> = ({ open, onCl
           </button>
         </div>
 
+        {statusChecked && dbConfigured === null && (
+          <div className="mb-4 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
+            Couldn't reach the account server yet — it may still be waking up (free hosting sleeps when
+            idle). This does not mean accounts are unconfigured. You can still{' '}
+            {mode === 'register' ? 'create your account' : 'sign in'} below; we'll wait for the server.{' '}
+            <button type="button" onClick={() => void checkStatus()} className="font-semibold underline">
+              Recheck
+            </button>
+          </div>
+        )}
+
         {dbConfigured === false && (
           <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             Accounts database not configured yet — add DATABASE_URL in Render Dashboard &gt; alpha-genesis-env
@@ -91,6 +132,11 @@ export const AlphaAccountPanel: React.FC<AlphaAccountPanelProps> = ({ open, onCl
             onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
           />
+          {progress && (
+            <div className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200" role="status">
+              {progress}
+            </div>
+          )}
           {error && (
             <div className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
               {error}
