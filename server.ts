@@ -2184,6 +2184,8 @@ async function startServer() {
     marketState: string;
     fetchedAt: string;
     live: boolean;
+    source?: string;
+    delayed?: boolean;
     error?: string;
   }
 
@@ -2201,7 +2203,7 @@ async function startServer() {
     { symbol: 'META', label: 'Meta Platforms Inc.', kind: 'equity' },
   ];
 
-  let stockQuotesCache: { fetchedAtMs: number; fetchedAt: string; quotes: StockQuoteItem[] } | null = null;
+  let stockQuotesCache: { fetchedAtMs: number; fetchedAt: string; quotes: StockQuoteItem[]; cacheKey?: string } | null = null;
   serverCacheResetters.push(() => {
     stockQuotesCache = null;
   });
@@ -2264,36 +2266,62 @@ async function startServer() {
     }
   }
 
+  function usMarketStatus(now = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(now);
+    const get = (t: string) => parts.find((x) => x.type === t)?.value || '';
+    const day = get('weekday');
+    const mins = Number(get('hour')) * 60 + Number(get('minute'));
+    const etTime = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    }).format(now);
+    let state = 'closed';
+    if (!['Sat', 'Sun'].includes(day)) {
+      if (mins >= 570 && mins < 960) state = 'open';
+      else if (mins >= 240 && mins < 570) state = 'pre-market';
+      else if (mins >= 960 && mins < 1200) state = 'post-market';
+    }
+    return { state, label: state === 'open' ? 'Market Open' : state === 'pre-market' ? 'Pre-Market' : state === 'post-market' ? 'Post-Market' : 'Market Closed', etTime, timezone: 'America/New_York' };
+  }
+
   app.get('/api/stocks/quotes', async (req, res) => {
     const force = req.query.force === '1';
     const now = Date.now();
-    if (!force && stockQuotesCache && now - stockQuotesCache.fetchedAtMs < 25_000) {
+    const extraSymbols = String(req.query.symbols || '')
+      .split(',')
+      .map((x) => x.trim().toUpperCase())
+      .filter((x) => /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(x))
+      .filter((x, i, a) => a.indexOf(x) === i && !STOCK_UNIVERSE.some((u) => u.symbol === x))
+      .slice(0, 20);
+    const universe = [
+      ...STOCK_UNIVERSE,
+      ...extraSymbols.map((symbol) => ({ symbol, label: symbol, kind: 'equity' as const })),
+    ];
+    const cacheKey = universe.map((u) => u.symbol).join(',');
+    if (!force && stockQuotesCache && stockQuotesCache.cacheKey === cacheKey && now - stockQuotesCache.fetchedAtMs < 12_000) {
       res.json({
         fetchedAt: stockQuotesCache.fetchedAt,
         quotes: stockQuotesCache.quotes,
         cached: true,
+        source: 'Yahoo Finance (delayed/indicative)',
+        delayed: true,
+        marketStatus: usMarketStatus(),
       });
       return;
     }
 
     const fetchedAt = new Date().toISOString();
     const quotes: StockQuoteItem[] = await Promise.all(
-      STOCK_UNIVERSE.map(async (item) => {
+      universe.map(async (item) => {
         const resChart = await fetchSingleYahooChart(item.symbol, '1d', '5d');
         if (!resChart.ok) {
           return {
-            symbol: item.symbol,
-            label: item.label,
-            kind: item.kind,
-            price: null,
-            previousClose: null,
-            change: null,
-            changePct: null,
+            symbol: item.symbol, label: item.label, kind: item.kind,
+            price: null, previousClose: null, change: null, changePct: null,
             currency: item.symbol === '^GSPTSE' ? 'CAD' : 'USD',
-            marketState: 'UNAVAILABLE',
-            fetchedAt,
-            live: false,
-            error: resChart.error,
+            marketState: 'UNAVAILABLE', fetchedAt, live: false,
+            source: 'Yahoo Finance', delayed: true, error: resChart.error,
           };
         }
         const meta = resChart.result.meta || {};
@@ -2302,44 +2330,33 @@ async function startServer() {
         const price =
           typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice)
             ? meta.regularMarketPrice
-            : validCloses.length > 0
-              ? validCloses[validCloses.length - 1]
-              : null;
+            : validCloses.length > 0 ? validCloses[validCloses.length - 1] : null;
         const prev =
           typeof meta.chartPreviousClose === 'number' && Number.isFinite(meta.chartPreviousClose)
             ? meta.chartPreviousClose
             : typeof meta.previousClose === 'number' && Number.isFinite(meta.previousClose)
               ? meta.previousClose
-              : validCloses.length >= 2
-                ? validCloses[validCloses.length - 2]
-                : null;
+              : validCloses.length >= 2 ? validCloses[validCloses.length - 2] : null;
         const change = price !== null && prev !== null ? price - prev : null;
         const changePct = change !== null && prev ? (change / prev) * 100 : null;
         const quoteTs = meta.regularMarketTime
-          ? new Date(meta.regularMarketTime * 1000).toISOString()
-          : fetchedAt;
-
+          ? new Date(meta.regularMarketTime * 1000).toISOString() : fetchedAt;
         return {
-          symbol: item.symbol,
-          label: item.label,
-          kind: item.kind,
-          price,
-          previousClose: prev,
-          change,
-          changePct,
+          symbol: item.symbol, label: item.label, kind: item.kind,
+          price, previousClose: prev, change, changePct,
           currency: meta.currency || (item.symbol === '^GSPTSE' ? 'CAD' : 'USD'),
           marketState: meta.marketState || 'REGULAR',
-          fetchedAt: quoteTs,
-          live: price !== null,
+          fetchedAt: quoteTs, live: price !== null,
+          source: 'Yahoo Finance', delayed: true,
         };
       })
     );
 
-    stockQuotesCache = { fetchedAtMs: now, fetchedAt, quotes };
+    stockQuotesCache = { fetchedAtMs: now, fetchedAt, quotes, cacheKey };
     res.json({
-      fetchedAt,
-      quotes,
-      cached: false,
+      fetchedAt, quotes, cached: false,
+      source: 'Yahoo Finance (delayed/indicative)', delayed: true,
+      marketStatus: usMarketStatus(),
     });
   });
 

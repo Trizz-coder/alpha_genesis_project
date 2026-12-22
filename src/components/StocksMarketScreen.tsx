@@ -128,6 +128,72 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
   const [ibkrOrderError, setIbkrOrderError] = useState<string | null>(null);
   const [riskPolicy, setRiskPolicy] = useState<RiskPolicy>(() => loadRiskPolicy());
   const [showRiskControls, setShowRiskControls] = useState(false);
+  const [searchSymbol, setSearchSymbol] = useState('');
+  const [extraQuotes, setExtraQuotes] = useState<StockQuoteItem[]>([]);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const marketStatus = useMemo(() => {
+    const now = new Date(nowTick);
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now);
+    const get = (t: string) => parts.find((x) => x.type === t)?.value || '';
+    const mins = Number(get('hour')) * 60 + Number(get('minute'));
+    const day = get('weekday');
+    let state = 'Market Closed';
+    if (!['Sat', 'Sun'].includes(day)) {
+      if (mins >= 570 && mins < 960) state = 'Market Open';
+      else if (mins >= 240 && mins < 570) state = 'Pre-Market';
+      else if (mins >= 960 && mins < 1200) state = 'Post-Market';
+    }
+    const et = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+    return { state, et };
+  }, [nowTick]);
+  const allQuotes = useMemo(() => {
+    const seen = new Set<string>();
+    return [...quotes, ...extraQuotes].filter((q) => (seen.has(q.symbol) ? false : (seen.add(q.symbol), true)));
+  }, [quotes, extraQuotes]);
+  const refreshExtraQuotes = useCallback(async () => {
+    setExtraQuotes((prev) => {
+      const syms = prev.map((q) => q.symbol);
+      if (!syms.length) return prev;
+      void fetchJson<{ quotes?: StockQuoteItem[] }>(`/api/stocks/quotes?force=1&symbols=${encodeURIComponent(syms.join(','))}`)
+        .then((d) => {
+          if (Array.isArray(d.quotes)) setExtraQuotes(d.quotes.filter((q) => syms.includes(q.symbol)));
+        })
+        .catch(() => undefined);
+      return prev;
+    });
+  }, []);
+  const handleSymbolSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const sym = searchSymbol.trim().toUpperCase();
+    if (!/^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(sym)) {
+      setSearchNotice('Enter a US-listed ticker, e.g. AMD, PLTR, BRK.B');
+      return;
+    }
+    setSearchNotice(`Loading ${sym}…`);
+    try {
+      const d = await fetchJson<{ quotes?: StockQuoteItem[] }>(`/api/stocks/quotes?force=1&symbols=${encodeURIComponent(sym)}`);
+      const found = d.quotes?.find((q) => q.symbol === sym);
+      if (!found || found.price === null) {
+        setSearchNotice(`No quote found for ${sym}. Check the ticker (US listings only).`);
+        return;
+      }
+      setExtraQuotes((prev) => [...prev.filter((q) => q.symbol !== sym), found]);
+      setSelectedSymbol(sym);
+      setIbkrSymbol(sym);
+      if (!paperState.watchlist.includes(sym)) {
+        onUpdatePaperState({ ...paperState, watchlist: [...paperState.watchlist, sym] });
+      }
+      setSearchNotice(`${sym} added to watchlist — Yahoo delayed/indicative quote; IBKR snapshot is real-time when connected.`);
+      setSearchSymbol('');
+    } catch (err) {
+      setSearchNotice(err instanceof Error ? err.message : `Quote lookup failed for ${sym}.`);
+    }
+  };
 
   const updateRiskPolicy = useCallback((patch: Partial<RiskPolicy>) => {
     setRiskPolicy((prev) => {
@@ -415,14 +481,26 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
     }
   };
 
-  // Auto-refresh timer (when enabled)
+  // Auto-refresh every 15s while screen open; pause when tab hidden
   useEffect(() => {
     if (!paperState.autoRefresh) return;
     const id = setInterval(() => {
+      if (document.hidden) return;
       onRefreshQuotes(true);
-    }, 30_000);
+      void refreshExtraQuotes();
+    }, 15_000);
     return () => clearInterval(id);
-  }, [paperState.autoRefresh, onRefreshQuotes]);
+  }, [paperState.autoRefresh, onRefreshQuotes, refreshExtraQuotes]);
+
+  // IBKR real-time snapshot polling for selected symbol when connected
+  useEffect(() => {
+    if (!ibkrStatus?.readyForConnection) return;
+    const id = setInterval(() => {
+      if (document.hidden) return;
+      void loadIbkrSnapshot(ibkrSymbolRef.current);
+    }, 15_000);
+    return () => clearInterval(id);
+  }, [ibkrStatus?.readyForConnection, loadIbkrSnapshot]);
 
   useEffect(() => {
     let cancelled = false;
@@ -461,8 +539,8 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
     };
   }, [selectedSymbol, chartRange]);
 
-  const indices = useMemo(() => quotes.filter((q) => q.kind === 'index'), [quotes]);
-  const equities = useMemo(() => quotes.filter((q) => q.kind === 'equity'), [quotes]);
+  const indices = useMemo(() => allQuotes.filter((q) => q.kind === 'index'), [allQuotes]);
+  const equities = useMemo(() => allQuotes.filter((q) => q.kind === 'equity'), [allQuotes]);
 
   const movers = useMemo(() => {
     const valid = equities.filter((q) => typeof q.changePct === 'number' && q.live);
@@ -471,7 +549,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
     return { gainers, losers };
   }, [equities]);
 
-  const selectedQuote = quotes.find((q) => q.symbol === selectedSymbol) || equities[0] || quotes[0];
+  const selectedQuote = allQuotes.find((q) => q.symbol === selectedSymbol) || equities[0] || allQuotes[0];
 
   const toggleWatch = (symbol: string) => {
     const exists = paperState.watchlist.includes(symbol);
@@ -595,12 +673,15 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
               {ibkrStatus?.allowLive ? 'IBKR Live Override Armed' : 'Paper only'}
             </span>
             <div className="font-semibold text-sm">
-              Real-time quotes and paper trading — Interactive Brokers paper account (US listings only).
+              Live market data and paper trading — IBKR real-time when connected, Yahoo delayed otherwise (US listings only).
             </div>
           </div>
           <p className="opacity-85 tabular-nums">
-            Live market quotes sourced from Yahoo Finance &amp; IBKR snapshots.
-            {lastFetchedAt ? ` Last batch refresh: ${new Date(lastFetchedAt).toLocaleTimeString('en-US', { hour12: false })}` : ''}
+            <span className={marketStatus.state === 'Market Open' ? 'font-semibold text-emerald-700 dark:text-emerald-300' : 'font-semibold'}>
+              {marketStatus.state} · {marketStatus.et} ET
+            </span>{' '}
+            · Yahoo quotes are delayed/indicative; IBKR snapshot is real-time only with a connected account + market-data subscription.
+            {lastFetchedAt ? ` Last updated: ${new Date(lastFetchedAt).toLocaleTimeString('en-US', { hour12: false })}` : ''}
           </p>
         </div>
 
@@ -616,7 +697,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
                 : 'border-slate-300 bg-white/80 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200'
             }`}
           >
-            Auto-Refresh (30s): {paperState.autoRefresh ? 'On' : 'Off'}
+            Auto-Refresh (15s): {paperState.autoRefresh ? 'On' : 'Off'}
           </button>
           <button
             type="button"
@@ -629,6 +710,19 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
           </button>
         </div>
       </div>
+
+      <form onSubmit={(e) => void handleSymbolSearch(e)} className="glass-panel rounded-xl p-4 flex flex-wrap items-end gap-3 text-xs">
+        <div className="flex-1 min-w-[180px]">
+          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">Search any US-listed symbol</label>
+          <input value={searchSymbol} onChange={(e) => setSearchSymbol(e.target.value.toUpperCase())} placeholder="e.g. AMD, PLTR, COST, BRK.B" className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+        </div>
+        <button type="submit" className="rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500">Add &amp; View</button>
+        <span className="rounded px-2 py-1 font-mono text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300">Yahoo: DELAYED</span>
+        <span className={`rounded px-2 py-1 font-mono text-[11px] font-semibold ${ibkrStatus?.readyForConnection && ibkrSnapshot && !ibkrSnapshot.delayed ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'}`}>
+          IBKR: {ibkrStatus?.readyForConnection ? (ibkrSnapshot?.delayed ? 'DELAYED' : 'LIVE') : 'NOT CONNECTED'}
+        </span>
+        {searchNotice && <p className="w-full text-[11px] text-slate-600 dark:text-slate-300">{searchNotice}</p>}
+      </form>
 
       {/* Interactive Brokers (IBKR) Paper Order Desk (NVDA NASDAQ Test Symbol + US Listings Only) */}
       <section className="glass-panel rounded-xl p-5 space-y-4">

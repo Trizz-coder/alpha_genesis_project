@@ -10,6 +10,8 @@ export interface StockQuoteItem {
   marketState: string;
   fetchedAt: string;
   live: boolean;
+  source?: string;
+  delayed?: boolean;
   error?: string;
 }
 
