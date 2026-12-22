@@ -52,6 +52,10 @@ export function accountsConfigured(): boolean {
   return accountsDatabaseConfigured() && Boolean(sessionSecret());
 }
 
+export function getAlphaDbPool(): Pool | null {
+  return getPool();
+}
+
 function getPool(): Pool | null {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) return null;

@@ -57,6 +57,11 @@ export function SiOrchestrationPanel({
   const [task, setTask] = useState('');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any | null>(null);
+  const [keyType, setKeyType] = useState('publishable');
+  const [keyName, setKeyName] = useState('');
+  const [generatedKey, setGeneratedKey] = useState<any | null>(null);
+  const [keyList, setKeyList] = useState<any[]>([]);
+  const [generating, setGenerating] = useState(false);
 
   const isOwner = alphaUser?.role === 'owner';
 
@@ -70,9 +75,20 @@ export function SiOrchestrationPanel({
     }
   }, [isOwner]);
 
+  const refreshKeys = useCallback(async () => {
+    if (!isOwner) return;
+    try {
+      const data = await siFetch('/api/v1/keys');
+      setKeyList(Array.isArray(data.keys) ? data.keys : []);
+    } catch {
+      setKeyList([]);
+    }
+  }, [isOwner]);
+
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    void refreshKeys();
+  }, [refresh, refreshKeys]);
 
   if (!alphaUser) {
     return (
@@ -137,6 +153,34 @@ export function SiOrchestrationPanel({
     }
   };
 
+  const generateKey = async () => {
+    if (generating) return;
+    setGenerating(true);
+    setGeneratedKey(null);
+    setError(null);
+    try {
+      const data = await siFetch('/api/v1/keys/generate', {
+        method: 'POST',
+        body: JSON.stringify({ type: keyType, name: keyName.trim() || undefined, app: keyName.trim() || undefined }),
+      });
+      setGeneratedKey(data);
+      await refreshKeys();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Key generation failed.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const revokeKey = async (id: string) => {
+    try {
+      await siFetch(`/api/v1/keys/${id}/revoke`, { method: 'POST', body: '{}' });
+      await refreshKeys();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Revoke failed.');
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-slate-200 bg-white/80 p-6 dark:border-slate-800 dark:bg-slate-900/60">
@@ -145,7 +189,7 @@ export function SiOrchestrationPanel({
             <h2 className="text-lg font-bold">SI Agent Orchestration</h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
               Owner: Travis Bartlett · Mode: paper / propose-only — agents never execute live
-              trades or transfers. You approve everything.
+              trades or transfers. You approve everything. Key check for any app: POST /api/v1/keys/verify (CORS, X-API-Key header — returns role + scopes only).
             </p>
           </div>
           <button
@@ -196,6 +240,85 @@ export function SiOrchestrationPanel({
               ))}
             </ul>
           </>
+        )}
+      </div>
+
+
+      <div className="rounded-2xl border border-slate-200 bg-white/80 p-6 dark:border-slate-800 dark:bg-slate-900/60">
+        <h3 className="font-bold">API Key Generator (owner only)</h3>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Make any type of key for any website or app. Keys verify at POST /api/v1/keys/verify
+          (CORS). A generated key is shown ONCE — only its hash is stored.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <select
+            value={keyType}
+            onChange={(e) => setKeyType(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+          >
+            <option value="publishable">Publishable (pk_)</option>
+            <option value="secret">Secret / orchestration (sk_)</option>
+            <option value="owner">Owner / control (own_)</option>
+            <option value="interledger-si">Interledger SI (ilp_si_)</option>
+            <option value="agent">Agent (agt_)</option>
+            <option value="api">Generic API (api_)</option>
+          </select>
+          <input
+            value={keyName}
+            onChange={(e) => setKeyName(e.target.value)}
+            placeholder="Key name / app, e.g. my-website"
+            maxLength={80}
+            className="min-w-52 flex-1 rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+          />
+          <button
+            type="button"
+            disabled={generating}
+            onClick={() => void generateKey()}
+            className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {generating ? 'Generating…' : 'Generate key'}
+          </button>
+        </div>
+        {generatedKey?.key && (
+          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+            <p className="font-bold">Copy this key now — shown once, cannot be recovered.</p>
+            <code className="mt-2 block break-all rounded bg-white/70 px-3 py-2 font-mono text-xs dark:bg-black/30">
+              {generatedKey.key}
+            </code>
+            <button
+              type="button"
+              onClick={() => void navigator.clipboard?.writeText(generatedKey.key)}
+              className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Copy key
+            </button>
+            <span className="ml-2 text-xs">
+              {generatedKey.type} · {generatedKey.role} · scopes: {(generatedKey.scopes || []).join(', ')}
+            </span>
+          </div>
+        )}
+        {keyList.length > 0 && (
+          <ul className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+            {keyList.map((k) => (
+              <li key={k.id} className="flex flex-wrap items-center gap-2">
+                <span className="font-mono font-bold">{k.keyPrefix}…{k.last4}</span>
+                <span>{k.name} · {k.type} · {k.role}{k.revoked ? ' · REVOKED' : ''}</span>
+                <span className="text-slate-400">
+                  created {k.createdAt ? new Date(k.createdAt).toLocaleString() : ''}
+                  {k.lastUsedAt ? ` · last used ${new Date(k.lastUsedAt).toLocaleString()}` : ' · never used'}
+                </span>
+                {!k.revoked && (
+                  <button
+                    type="button"
+                    onClick={() => void revokeKey(k.id)}
+                    className="rounded bg-red-600 px-2 py-1 font-semibold text-white"
+                  >
+                    Revoke
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 

@@ -11,6 +11,7 @@
 
 import crypto from 'crypto';
 import type express from 'express';
+import { getAlphaDbPool } from './alphaAuth.ts';
 
 export interface SiSession {
   sub: string;
@@ -157,8 +158,115 @@ export function siKeysStatus() {
     orchestrationKeyConfigured: Boolean(process.env.ALPHA_SECRET_KEY?.trim()),
     ownerTokenConfigured: Boolean(process.env.OWNER_API_TOKEN?.trim()),
     publishableKeyConfigured: Boolean(process.env.VITE_ALPHA_PUBLISHABLE_KEY?.trim()),
+    interledgerSiKeyConfigured: Boolean(process.env.INTERLEDGER_SI_API_KEY?.trim()),
+    keyVerifyRoute: '/api/v1/keys/verify',
     siKillSwitchOn: killSwitchOn,
   };
+}
+
+// --- key verification (/api/v1/keys/verify) ---
+// Works from any website / React app / browser client (CORS enabled, no
+// credentials). Verifies a presented key against server keys BY ROLE and
+// returns only role + scopes — never key values. Audit entries record
+// role/app/ip/time/outcome only, never the presented key.
+interface KeyVerifyAuditEntry {
+  at: string;
+  role: string;
+  app: string;
+  ip: string;
+  outcome: 'valid' | 'invalid' | 'rate_limited';
+}
+const keyVerifyAuditLog: KeyVerifyAuditEntry[] = [];
+function keyVerifyAudit(entry: KeyVerifyAuditEntry): void {
+  keyVerifyAuditLog.unshift(entry);
+  if (keyVerifyAuditLog.length > 100) keyVerifyAuditLog.length = 100;
+}
+
+const KEY_ROLES: Array<{ env: string; role: string; scopes: string[] }> = [
+  {
+    env: 'OWNER_API_TOKEN',
+    role: 'owner/control',
+    scopes: ['owner:control', 'agents:run', 'agents:status', 'keys:verify'],
+  },
+  {
+    env: 'ALPHA_SECRET_KEY',
+    role: 'orchestration',
+    scopes: ['orchestration', 'agents:status', 'keys:verify'],
+  },
+  {
+    env: 'INTERLEDGER_SI_API_KEY',
+    role: 'interledger-si',
+    scopes: ['interledger:si', 'agents:status', 'keys:verify'],
+  },
+  {
+    env: 'VITE_ALPHA_PUBLISHABLE_KEY',
+    role: 'publishable',
+    scopes: ['public:read', 'keys:verify'],
+  },
+];
+
+
+// --- owner key generator (/api/v1/keys/generate, list, revoke) ---
+// Travis owns the whole system: generated keys are shown ONCE, only a
+// SHA-256 hash + prefix/last4 are stored in PostgreSQL (alpha_api_keys).
+export const GENERATED_KEY_TYPES: Record<
+  string,
+  { prefix: string; role: string; scopes: string[]; label: string }
+> = {
+  publishable: { prefix: 'pk_', role: 'publishable', scopes: ['public:read', 'keys:verify'], label: 'Publishable (public app ID)' },
+  secret: { prefix: 'sk_', role: 'orchestration', scopes: ['orchestration', 'agents:status', 'keys:verify'], label: 'Secret / orchestration' },
+  orchestration: { prefix: 'sk_', role: 'orchestration', scopes: ['orchestration', 'agents:status', 'keys:verify'], label: 'Secret / orchestration' },
+  owner: { prefix: 'own_', role: 'owner/control', scopes: ['owner:control', 'agents:run', 'agents:status', 'keys:verify'], label: 'Owner / control' },
+  'interledger-si': { prefix: 'ilp_si_', role: 'interledger-si', scopes: ['interledger:si', 'agents:status', 'keys:verify'], label: 'Interledger SI' },
+  agent: { prefix: 'agt_', role: 'agent', scopes: ['agents:status', 'keys:verify'], label: 'Agent' },
+  api: { prefix: 'api_', role: 'api', scopes: ['api:read', 'keys:verify'], label: 'Generic API' },
+};
+const KNOWN_SCOPES = new Set([
+  'public:read','keys:verify','orchestration','agents:status','agents:run',
+  'owner:control','interledger:si','api:read','api:write',
+]);
+
+let apiKeysTableReady: Promise<void> | null = null;
+async function ensureApiKeysTable() {
+  const db = getAlphaDbPool();
+  if (!db) return null;
+  if (!apiKeysTableReady) {
+    apiKeysTableReady = (async () => {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS alpha_api_keys (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          app TEXT,
+          type TEXT NOT NULL,
+          role TEXT NOT NULL,
+          scopes JSONB NOT NULL DEFAULT '[]'::jsonb,
+          key_hash TEXT NOT NULL UNIQUE,
+          key_prefix TEXT NOT NULL,
+          last4 TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          revoked_at TIMESTAMPTZ,
+          last_used_at TIMESTAMPTZ
+        )`);
+      await db.query('CREATE INDEX IF NOT EXISTS alpha_api_keys_hash_idx ON alpha_api_keys (key_hash)');
+    })().catch((err) => { apiKeysTableReady = null; throw err; });
+  }
+  await apiKeysTableReady;
+  return db;
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function isOwnerRequest(req: express.Request, deps: SiAgentDeps): boolean {
+  const session = deps.sessionFromRequest(req);
+  if (session?.role === 'owner') return true;
+  const ownerExpected = process.env.OWNER_API_TOKEN?.trim() || '';
+  const bearer = headerValue(req, 'authorization').replace(/^Bearer\s+/i, '').trim();
+  return (
+    timingSafeEqualStr(headerValue(req, 'x-owner-token'), ownerExpected) ||
+    timingSafeEqualStr(bearer, ownerExpected)
+  );
 }
 
 export function registerSiAgentRoutes(app: express.Express, deps: SiAgentDeps): void {
@@ -171,6 +279,185 @@ export function registerSiAgentRoutes(app: express.Express, deps: SiAgentDeps): 
         '.',
     });
   };
+
+  // POST /api/v1/keys/verify — CORS-enabled key check for any client.
+  // Header: X-API-Key: <key>  (Authorization: Bearer <key> also accepted)
+  // Body:   { "app": "my-app" }  (optional)
+  app.options('/api/v1/keys/verify', (_req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
+    res.setHeader('Access-Control-Max-Age', '86400');
+    res.status(204).end();
+  });
+
+  app.post('/api/v1/keys/verify', async (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
+    res.removeHeader('Access-Control-Allow-Credentials');
+    res.setHeader('Cache-Control', 'no-store');
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const appName =
+      typeof (req.body as { app?: unknown } | undefined)?.app === 'string'
+        ? ((req.body as { app: string }).app.trim().slice(0, 80) || 'unknown-app')
+        : 'unknown-app';
+    if (rateLimited(`keys-verify:${ip}`, 30, 15 * 60 * 1000)) {
+      keyVerifyAudit({ at: new Date().toISOString(), role: 'none', app: appName, ip, outcome: 'rate_limited' });
+      return res.status(429).json({ ok: false, error: 'Key verification failed' });
+    }
+    const bearer = headerValue(req, 'authorization').replace(/^Bearer\s+/i, '').trim();
+    const presented = headerValue(req, 'x-api-key') || bearer;
+    // Check every configured role (no early exit on match position beyond
+    // role priority) with timing-safe comparison.
+    let matched: (typeof KEY_ROLES)[number] | null = null;
+    for (const candidate of KEY_ROLES) {
+      const expected = process.env[candidate.env]?.trim() || '';
+      if (presented && expected && timingSafeEqualStr(presented, expected) && !matched) {
+        matched = candidate;
+      }
+    }
+    if (!matched && presented) {
+      // Generated keys: hash lookup in PostgreSQL, revoked check, lastUsed.
+      try {
+        const db = await ensureApiKeysTable();
+        if (db) {
+          const found = await db.query(
+            'SELECT id, role, scopes, revoked_at FROM alpha_api_keys WHERE key_hash = $1',
+            [sha256Hex(presented)]
+          );
+          const row = found.rows[0] as
+            | { id: string; role: string; scopes: unknown; revoked_at: string | null }
+            | undefined;
+          if (row && !row.revoked_at) {
+            await db.query('UPDATE alpha_api_keys SET last_used_at = now() WHERE id = $1', [row.id]);
+            const scopes = Array.isArray(row.scopes) ? (row.scopes as string[]) : [];
+            keyVerifyAudit({ at: new Date().toISOString(), role: row.role, app: appName, ip, outcome: 'valid' });
+            return res.json({
+              ok: true, valid: true, role: row.role, app: appName, scopes,
+              owner: 'Travis Bartlett', service: 'Alpha Genesis',
+              checkedAt: new Date().toISOString(),
+            });
+          }
+        }
+      } catch {
+        // DB unavailable: env-key result stands; generic failure below.
+      }
+    }
+    if (!matched) {
+      keyVerifyAudit({ at: new Date().toISOString(), role: 'none', app: appName, ip, outcome: 'invalid' });
+      return res.status(401).json({ ok: false, error: 'Key verification failed' });
+    }
+    keyVerifyAudit({ at: new Date().toISOString(), role: matched.role, app: appName, ip, outcome: 'valid' });
+    return res.json({
+      ok: true,
+      valid: true,
+      role: matched.role,
+      app: appName,
+      scopes: matched.scopes,
+      owner: 'Travis Bartlett',
+      service: 'Alpha Genesis',
+      checkedAt: new Date().toISOString(),
+    });
+  });
+
+
+  const dbMissing = (res: express.Response) =>
+    res.status(503).json({
+      ok: false,
+      error:
+        'Accounts database not configured — add DATABASE_URL in Render Dashboard > alpha-genesis-env Environment Group.',
+    });
+  const ownerOnly = (res: express.Response) =>
+    res.status(401).json({ ok: false, error: 'Key management is owner-only. Sign in as the owner.' });
+
+  app.post('/api/v1/keys/generate', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isOwnerRequest(req, deps)) return ownerOnly(res);
+    const body = (req.body || {}) as { type?: unknown; name?: unknown; app?: unknown; scopes?: unknown };
+    const type = typeof body.type === 'string' ? body.type.trim().toLowerCase() : '';
+    const spec = GENERATED_KEY_TYPES[type];
+    if (!spec) {
+      return res.status(400).json({
+        ok: false,
+        error: `Unknown key type. Use one of: ${Object.keys(GENERATED_KEY_TYPES).join(', ')}.`,
+      });
+    }
+    const name = (typeof body.name === 'string' && body.name.trim()
+      ? body.name.trim()
+      : typeof body.app === 'string' && body.app.trim()
+        ? body.app.trim()
+        : spec.label).slice(0, 80);
+    const appName = typeof body.app === 'string' && body.app.trim() ? body.app.trim().slice(0, 80) : null;
+    let scopes = spec.scopes;
+    if (Array.isArray(body.scopes)) {
+      const requested = body.scopes.filter(
+        (x): x is string => typeof x === 'string' && KNOWN_SCOPES.has(x)
+      );
+      // Never let a non-owner type mint owner/control scopes.
+      scopes = requested.filter((x) => spec.scopes.includes(x) || x === 'keys:verify');
+      if (scopes.length === 0) scopes = spec.scopes;
+    }
+    let db;
+    try { db = await ensureApiKeysTable(); } catch { return dbMissing(res); }
+    if (!db) return dbMissing(res);
+    const secretPart = crypto.randomBytes(32).toString('base64url');
+    const key = `${spec.prefix}${secretPart}`;
+    const id = crypto.randomUUID();
+    const last4 = key.slice(-4);
+    await db.query(
+      `INSERT INTO alpha_api_keys (id, name, app, type, role, scopes, key_hash, key_prefix, last4)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9)`,
+      [id, name, appName, type, spec.role, JSON.stringify(scopes), sha256Hex(key), spec.prefix, last4]
+    );
+    return res.status(201).json({
+      ok: true,
+      key, // shown ONCE — only the hash is stored
+      warning: 'Copy this key now. It is shown once and cannot be recovered; only its hash is stored.',
+      id, name, app: appName, type, role: spec.role, scopes,
+      keyPrefix: spec.prefix, last4,
+      verifyRoute: 'POST /api/v1/keys/verify',
+      createdAt: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/v1/keys', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isOwnerRequest(req, deps)) return ownerOnly(res);
+    let db;
+    try { db = await ensureApiKeysTable(); } catch { return dbMissing(res); }
+    if (!db) return dbMissing(res);
+    const result = await db.query(
+      `SELECT id, name, app, type, role, scopes, key_prefix, last4,
+              created_at, revoked_at, last_used_at
+         FROM alpha_api_keys ORDER BY created_at DESC LIMIT 200`
+    );
+    return res.json({
+      ok: true,
+      keys: result.rows.map((r: Record<string, unknown>) => ({
+        id: r.id, name: r.name, app: r.app, type: r.type, role: r.role,
+        scopes: r.scopes, keyPrefix: r.key_prefix, last4: r.last4,
+        createdAt: r.created_at, revokedAt: r.revoked_at, lastUsedAt: r.last_used_at,
+        revoked: Boolean(r.revoked_at),
+      })),
+    });
+  });
+
+  app.post('/api/v1/keys/:id/revoke', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isOwnerRequest(req, deps)) return ownerOnly(res);
+    let db;
+    try { db = await ensureApiKeysTable(); } catch { return dbMissing(res); }
+    if (!db) return dbMissing(res);
+    const result = await db.query(
+      'UPDATE alpha_api_keys SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING id',
+      [req.params.id]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ ok: false, error: 'Key not found or already revoked.' });
+    }
+    return res.json({ ok: true, id: req.params.id, revoked: true });
+  });
 
   app.get('/api/agents/status', (req, res) => {
     const auth = siAuth(req, deps);
@@ -194,6 +481,7 @@ export function registerSiAgentRoutes(app: express.Express, deps: SiAgentDeps): 
         ALPHA_SECRET_KEY: 'orchestration/control header (server-only)',
         OWNER_API_TOKEN: 'owner control header (server-only)',
         VITE_ALPHA_PUBLISHABLE_KEY: 'public app ID only — no control power',
+        INTERLEDGER_SI_API_KEY: 'optional Interledger SI key (server-only, if Travis adds one)',
         ALPHA_AI_API_KEY: 'brain for agent routes (server-only)',
       },
       keysConfigured: siKeysStatus(),
@@ -205,6 +493,8 @@ export function registerSiAgentRoutes(app: express.Express, deps: SiAgentDeps): 
         'Demo/testnet vs live mainnet and delayed vs real-time always labeled',
         'Rate limit: 20 agent runs / 15 min per actor+IP',
       ],
+      keyVerifyRoute: 'POST /api/v1/keys/verify (CORS, X-API-Key header, role+scopes only)',
+      recentKeyVerifications: keyVerifyAuditLog.slice(0, 20),
       recentAudit: auditLog.slice(0, 20),
       secretsLocation: SECRETS_LOCATION,
     });

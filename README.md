@@ -70,6 +70,26 @@ Cryptographic primitives come from `@noble/curves`, `@noble/hashes`, and
   `VITE_ALPHA_PUBLISHABLE_KEY` is a public app ID with no control power;
   `ALPHA_AI_API_KEY` is the agents' brain. Agents propose only (paper mode,
   owner approval, kill switch) and never execute live trades or transfers.
+* Key verification for any client: `POST /api/v1/keys/verify` (CORS enabled)
+  checks `X-API-Key` against the server keys by role (owner/control,
+  orchestration, optional `INTERLEDGER_SI_API_KEY`, publishable) and returns
+  role + scopes only — never key values. Publishable = public/read scopes only.
+
+```js
+// Works from any website, React app, or browser client (CORS enabled)
+const res = await fetch('https://alpha-genesis-project.onrender.com/api/v1/keys/verify', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-API-Key': '<YOUR_ALPHA_GENESIS_API_KEY>',
+  },
+  body: JSON.stringify({ app: 'my-app' }),
+});
+const data = await res.json();
+if (!res.ok) throw new Error(data.error || 'Key verification failed');
+console.log(data); // { ok, valid, role, app, scopes, owner, service, checkedAt }
+```
+
 * Private key material (`@noble/*`, `bitcoinjs-lib`) is handled in the client
   for signing — review carefully before any real funds are in scope.
 
@@ -84,3 +104,9 @@ Cryptographic primitives come from `@noble/curves`, `@noble/hashes`, and
     assets/         Static assets
     public/         PWA assets, manifest, icons
     .github/workflows/   CI workflows
+* Owner key generator: in the SI panel (owner account only), generate any key
+  type — publishable `pk_`, secret/orchestration `sk_`, owner `own_`,
+  Interledger SI `ilp_si_`, agent `agt_`, generic `api_` — for any website or
+  app. Keys are shown once; only SHA-256 hashes are stored in PostgreSQL
+  (`alpha_api_keys`). List/revoke in the panel; generated keys verify through
+  the same `/api/v1/keys/verify` route above.

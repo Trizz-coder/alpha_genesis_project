@@ -100,6 +100,17 @@ Envelope construction and verification, including:
 - Agents propose only: paper mode, owner approval, kill switch
   (`SI_KILL_SWITCH`), rate limits, and an audit log. They must never execute
   live trades, transfers, or cash-outs.
+- `POST /api/v1/keys/verify` is CORS-enabled (no credentials) so any
+  website/app can verify a key. It timing-safe-checks `X-API-Key` (or Bearer)
+  against `OWNER_API_TOKEN` (owner/control), `ALPHA_SECRET_KEY`
+  (orchestration), optional `INTERLEDGER_SI_API_KEY` (interledger-si), and
+  `VITE_ALPHA_PUBLISHABLE_KEY` (publishable, public/read scopes only), and
+  returns role + scopes only — never values. Invalid keys get a generic 401;
+  attempts are rate-limited per IP and audited without key values.
+- Generated keys (`POST /api/v1/keys/generate`, owner session/token only) are
+  cryptographically random, shown once, and stored only as SHA-256 hashes with
+  prefix/last4 metadata in `alpha_api_keys`; list/revoke are owner-only and
+  never return values or hashes. Revoked keys fail verification.
 
 ## Disclosure
 

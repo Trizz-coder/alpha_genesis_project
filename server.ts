@@ -252,6 +252,19 @@ async function startServer() {
     .map((s) => s.trim())
     .filter(Boolean);
   app.use('/api', (req, res, next) => {
+    // Key verification is callable from any website/app: open CORS, no credentials.
+    if (req.path === '/v1/keys/verify') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
+      res.setHeader('Access-Control-Max-Age', '86400');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+      next();
+      return;
+    }
     const origin = req.headers.origin;
     if (origin) {
       if (allowedOrigins.length === 0) {
@@ -261,7 +274,7 @@ async function startServer() {
         res.setHeader('Vary', 'Origin');
       }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Alpha-Secret-Key, X-Owner-Token');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
     if (req.method === 'OPTIONS') {
