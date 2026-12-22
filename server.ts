@@ -193,7 +193,7 @@ async function alphaAiChatCompletion(params: {
   const cfg = alphaAiConfig();
   if (!cfg.apiKey) throw new AlphaAiHttpError(503, ALPHA_AI_NOT_CONFIGURED);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  const timer = setTimeout(() => ctrl.abort(), 45_000);
   try {
     const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: 'POST',
@@ -238,6 +238,12 @@ async function alphaAiChatCompletion(params: {
     };
   } catch (err) {
     if (err instanceof AlphaAiHttpError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new AlphaAiHttpError(
+        504,
+        'AI Brain model timed out after 45s (the free model can be slow or rate-limited). Wait a few seconds and try again.',
+      );
+    }
     throw new AlphaAiHttpError(502, err instanceof Error ? err.message : 'Alpha AI Brain request failed.');
   } finally {
     clearTimeout(timer);
@@ -1710,28 +1716,89 @@ async function startServer() {
 
 
   async function withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
-    const delays = [600, 1400];
-    let lastErr: unknown;
-    for (let attempt = 0; attempt <= delays.length; attempt++) {
-      try {
-        return await fn();
-      } catch (err) {
-        lastErr = err;
-        const { statusCode } = parseAlphaAiHttpError(err, '');
-        if ((statusCode === 503 || statusCode === 429) && attempt < delays.length) {
-          await new Promise((r) => setTimeout(r, delays[attempt]));
-          continue;
-        }
-        throw err;
-      }
+    // One retry on a transient provider 503 only. A 429 from the free
+    // model is a rate limit — retrying instantly makes it worse, so it
+    // surfaces as JSON right away. Each model call is capped at 45s, so
+    // worst case here is ~90s, inside the client's 170s chat timeout.
+    try {
+      return await fn();
+    } catch (err) {
+      const { statusCode } = parseAlphaAiHttpError(err, '');
+      if (statusCode !== 503) throw err;
+      await new Promise((r) => setTimeout(r, 1200));
+      return fn();
     }
-    throw lastErr;
   }
+
+  // Idempotent AI chat: the client sends one clientRequestId per user
+  // message and reuses it across retries (wake-up HTML, network reset,
+  // client timeout). A duplicate id returns the original JSON reply —
+  // waiting for it if still in flight — instead of re-running the model,
+  // re-burning daily allowance, or re-dispatching paper actions.
+  interface AiChatDedupeEntry {
+    expiresAt: number;
+    status: number;
+    body: unknown;
+    done: Promise<void>;
+    resolveDone: () => void;
+  }
+  const aiChatDedupe = new Map<string, AiChatDedupeEntry>();
 
   // Built-in App Brain: Multi-turn conversational chat across the entire platform
   const aiChatRouter = express.Router();
   aiChatRouter.post('/', async (req, res) => {
     try {
+      const rawClientRequestId = (req.body || {}).clientRequestId;
+      const clientRequestId =
+        typeof rawClientRequestId === 'string' && rawClientRequestId.trim()
+          ? rawClientRequestId.trim().slice(0, 128)
+          : '';
+      if (clientRequestId) {
+        const dedupeKey = `${req.ip || 'unknown'}:${clientRequestId}`;
+        const now = Date.now();
+        for (const [key, entry] of aiChatDedupe) {
+          if (entry.expiresAt <= now) aiChatDedupe.delete(key);
+        }
+        const existing = aiChatDedupe.get(dedupeKey);
+        if (existing) {
+          if (existing.body === undefined) {
+            await Promise.race([
+              existing.done,
+              new Promise((r) => setTimeout(r, 170_000)),
+            ]);
+          }
+          if (existing.body !== undefined) {
+            res.status(existing.status).type('application/json').json(existing.body);
+          } else {
+            res.status(503).type('application/json').json({
+              ok: false,
+              error: 'That brain message is still processing — wait a few seconds. It will not be double-sent.',
+            });
+          }
+          return;
+        }
+        let resolveDone: () => void = () => {};
+        const done = new Promise<void>((resolve) => { resolveDone = resolve; });
+        const entry: AiChatDedupeEntry = {
+          expiresAt: now + 10 * 60 * 1000,
+          status: 200,
+          body: undefined,
+          done,
+          resolveDone,
+        };
+        if (aiChatDedupe.size >= 500) {
+          const oldest = aiChatDedupe.keys().next().value;
+          if (oldest) aiChatDedupe.delete(oldest);
+        }
+        aiChatDedupe.set(dedupeKey, entry);
+        const originalJson = res.json.bind(res);
+        res.json = ((body: unknown) => {
+          entry.status = res.statusCode;
+          entry.body = body;
+          entry.resolveDone();
+          return originalJson(body as never);
+        }) as typeof res.json;
+      }
       if (!alphaAiConfig().apiKey) {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
@@ -4502,7 +4569,18 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
 
       next();
     });
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        // The app shell + service worker must never be HTTP-cached, or
+        // visitors keep running a stale bundle after a deploy (old retry
+        // behaviour included). Hashed /assets/* are immutable.
+        if (/\/(?:index\.html|sw\.js|registerSW\.js|manifest\.webmanifest)$/.test(filePath)) {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }));
     app.use((req, res) => {
       if (req.path.startsWith('/api')) {
         res.status(404).type('application/json').json({
@@ -4511,6 +4589,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
         });
         return;
       }
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

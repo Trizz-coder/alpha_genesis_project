@@ -233,6 +233,7 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<ChatTurn[]>(() => loadSavedHistory());
   const [loading, setLoading] = useState(false);
+  const [brainStatus, setBrainStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Voice conversation state
@@ -372,6 +373,7 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
       setExpanded(true);
       setActiveTool('chat');
       setLoading(true);
+      setBrainStatus('Checking the server…');
       setErrorMsg(null);
 
       const userTurn: ChatTurn = {
@@ -388,14 +390,17 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
       setQuestion('');
 
       try {
-        const json = (await sendAiChat({
-          module,
-          message: trimmed,
-          history: historyBefore,
-          context: options?.extraContext
-            ? { ...contextSnapshot, ...options.extraContext }
-            : contextSnapshot,
-        })) as {
+        const json = (await sendAiChat(
+          {
+            module,
+            message: trimmed,
+            history: historyBefore,
+            context: options?.extraContext
+              ? { ...contextSnapshot, ...options.extraContext }
+              : contextSnapshot,
+          },
+          (status) => setBrainStatus(status),
+        )) as {
           ok?: boolean;
           text?: string;
           actions?: BrainPlannedAction[];
@@ -447,6 +452,7 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
         onRecordError?.('AI Brain', msg);
       } finally {
         setLoading(false);
+        setBrainStatus(null);
       }
     },
     [loading, module, moduleTitle, messages, contextSnapshot, onExecuteBrainActions, onRecordError, speakReplies, speakText]
@@ -856,7 +862,7 @@ export const SharedAiAssistant: React.FC<SharedAiAssistantProps> = ({
                 <div className="flex justify-start">
                   <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" />
-                    <span>{isTranscribing ? 'Listening to your voice...' : 'AI Brain is thinking...'}</span>
+                    <span>{isTranscribing ? 'Listening to your voice...' : brainStatus || 'AI Brain is thinking...'}</span>
                   </div>
                 </div>
               )}

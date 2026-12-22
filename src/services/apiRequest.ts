@@ -42,15 +42,41 @@ export function resolveWsUrl(path: string): string {
 
 export class ApiRequestError extends Error {
   status: number | null;
-  /** True when Render cold-start/deploy-switch HTML or a gateway error was
-   * returned instead of our Express JSON — safe to retry. */
+  /** True when this failure is safe to retry: Render cold-start/deploy
+   * HTML or a gateway error answered instead of our Express JSON (the
+   * request never reached the app), or the caller opted into retrying
+   * ambiguous writes because the endpoint is idempotent. */
   wakeUp: boolean;
-  constructor(message: string, opts: { status?: number | null; wakeUp?: boolean } = {}) {
+  /** True when a write may actually have reached the server (network
+   * reset / client timeout) — retrying could double-apply it unless the
+   * endpoint dedupes (AI chat does, via clientRequestId). */
+  ambiguous: boolean;
+  constructor(
+    message: string,
+    opts: { status?: number | null; wakeUp?: boolean; ambiguous?: boolean } = {},
+  ) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = opts.status ?? null;
     this.wakeUp = Boolean(opts.wakeUp);
+    this.ambiguous = Boolean(opts.ambiguous);
   }
+}
+
+export interface ApiRequestInit extends RequestInit {
+  /** Override wake-up retry backoff (ms between attempts). */
+  wakeUpDelaysMs?: number[];
+  /** Per-attempt timeout. Free-model AI calls need a long one; health
+   * pings a short one so a held wake-up connection retries sooner. */
+  timeoutMs?: number;
+  /** Retry writes even when they may have reached the server. Only for
+   * idempotent endpoints (AI chat dedupes by clientRequestId). */
+  retryAmbiguousWrites?: boolean;
+  /** Called before each wake-up retry so the UI can show progress
+   * instead of a silent spinner. */
+  onWakeUpRetry?: (info: { attempt: number; delayMs: number; elapsedMs: number }) => void;
+  /** Final error message if wake-up retries are exhausted. */
+  wakeUpMessage?: string;
 }
 
 export const WAKE_UP_MESSAGE =
@@ -67,38 +93,60 @@ function isInternalApiPath(path: string): boolean {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promise<T> {
   // THE one frontend API helper. Every /api/* fetch in the app must go
   // through here (fetchJson delegates to this) so Render cold-start /
   // deploy-switch HTML wake-up pages and 502/503/504 gateway responses are
   // retried with backoff instead of surfacing raw "Expected JSON ...
   // text/html" errors (stocks/crypto/news/diagnostics/chat alike).
   // Real JSON API errors (not configured, rate limit, validation, auth)
-  // are never retried. GETs retry longest (~30s of backoff covers a free
-  // Render wake-up); writes retry fewer times.
+  // are never retried.
+  //
+  // Render's free instance sleeps after ~15 min idle and can take ~50s+
+  // to wake, longer during a deploy switch — the old write backoff
+  // (2+5+9s) gave up long before that, which is exactly how AI chat kept
+  // failing with "did not return JSON yet". GETs now back off ~45s and
+  // writes ~30s by default; AI chat first wake-pings /api/health with a
+  // ~75s budget (see aiChatClient) so the POST itself rarely hits HTML.
+  // HTML/gateway answers mean the request never reached Express, so
+  // retrying even a POST cannot double-apply it. Network resets and
+  // client timeouts on writes are ambiguous and are NOT retried unless
+  // the caller opts in for an idempotent endpoint.
   const method = String(init?.method || 'GET').toUpperCase();
   const idempotent = method === 'GET' || method === 'HEAD';
-  const delays = idempotent ? [1500, 3000, 5000, 8000, 12000] : [2000, 5000, 9000];
+  const delays =
+    init?.wakeUpDelaysMs ??
+    (idempotent ? [1500, 3000, 5000, 8000, 12000, 15000] : [2000, 5000, 9000, 14000]);
+  const startedAt = Date.now();
   let lastErr: unknown;
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     try {
       return await apiRequestOnce<T>(path, init);
     } catch (err) {
       lastErr = err;
-      const aborted = init?.signal?.aborted || (err instanceof Error && err.name === 'AbortError');
+      const aborted = init?.signal?.aborted || (err instanceof Error && err.name === 'AbortError' && !(err instanceof ApiRequestError));
       const wakeUp = err instanceof ApiRequestError && err.wakeUp;
       if (aborted || !wakeUp || attempt === delays.length) break;
+      init?.onWakeUpRetry?.({
+        attempt: attempt + 1,
+        delayMs: delays[attempt],
+        elapsedMs: Date.now() - startedAt,
+      });
       await sleep(delays[attempt]);
       if (init?.signal?.aborted) break;
     }
   }
   if (lastErr instanceof ApiRequestError && lastErr.wakeUp) {
-    throw new ApiRequestError(WAKE_UP_MESSAGE, { status: lastErr.status, wakeUp: true });
+    throw new ApiRequestError(init?.wakeUpMessage || WAKE_UP_MESSAGE, {
+      status: lastErr.status,
+      wakeUp: true,
+      ambiguous: lastErr.ambiguous,
+    });
   }
   throw lastErr;
 }
 
-async function apiRequestOnce<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequestOnce<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const url = resolveApiUrl(path);
   const internal = isInternalApiPath(path);
   const headers = new Headers(init?.headers);
@@ -111,17 +159,52 @@ async function apiRequestOnce<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set('X-Alpha-Publishable-Key', ALPHA_PUBLISHABLE_KEY);
   }
 
+  const method = String(init?.method || 'GET').toUpperCase();
+  const idempotent = method === 'GET' || method === 'HEAD';
+  // Ambiguous write failures retry only when the endpoint is idempotent.
+  const retryAmbiguous = idempotent || Boolean(init?.retryAmbiguousWrites);
+
+  // Per-attempt timeout, linked to any caller signal. Without it a held
+  // wake-up connection can hang a single attempt indefinitely.
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer =
+    init?.timeoutMs && init.timeoutMs > 0
+      ? setTimeout(() => { timedOut = true; ctrl.abort(); }, init.timeoutMs)
+      : null;
+  const onCallerAbort = () => ctrl.abort();
+  if (init?.signal) {
+    if (init.signal.aborted) ctrl.abort();
+    else init.signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
   let res: Response;
   try {
+    const { wakeUpDelaysMs: _d, timeoutMs: _t, retryAmbiguousWrites: _r, onWakeUpRetry: _o, wakeUpMessage: _m, ...fetchInit } = init || {};
     res = await fetch(url, {
-      ...init,
+      ...fetchInit,
       headers,
+      signal: ctrl.signal,
       credentials: init?.credentials ?? (internal ? 'same-origin' : 'omit'),
     });
   } catch (err) {
+    if (timedOut) {
+      throw new ApiRequestError(
+        `Request to ${path} timed out after ${Math.round((init?.timeoutMs || 0) / 1000)}s.`,
+        { wakeUp: internal && retryAmbiguous, ambiguous: !idempotent },
+      );
+    }
     if (err instanceof Error && err.name === 'AbortError') throw err;
-    // Connection reset/refused while the free Render instance wakes.
-    throw new ApiRequestError(`Network error reaching ${path}`, { wakeUp: internal });
+    // Connection reset/refused while the free Render instance wakes. For
+    // writes this is ambiguous (may have reached the server), so it only
+    // retries for idempotent endpoints.
+    throw new ApiRequestError(`Network error reaching ${path}`, {
+      wakeUp: internal && retryAmbiguous,
+      ambiguous: !idempotent,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+    init?.signal?.removeEventListener('abort', onCallerAbort);
   }
 
   const rawText = await res.text();

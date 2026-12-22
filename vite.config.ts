@@ -59,6 +59,12 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          // Take over immediately on deploy and drop old precaches, so
+          // visitors don't keep running a stale bundle (with old retry
+          // behaviour) after frequent pushes.
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/ws\//],
