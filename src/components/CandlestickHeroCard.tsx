@@ -830,7 +830,7 @@ export const CandlestickHeroCard: React.FC<CandlestickHeroCardProps> = ({
                   ? agwBasketLive
                     ? 'AGW price tracks on-chain navPerShare = total USD value of locked basket reserves divided by total AGW supply.'
                     : 'AGW price is assigned by the app and pegged to ETH — AGW has no real market. Real backing requires verified locked BTC and ETH reserves in the AGW Wrap Vault.'
-                  : 'Spot orders here execute against the simulated Demo ledger using real-time market pricing until a real exchange account and AI Studio Secrets key are connected.'}
+                  : 'Spot orders here execute against the simulated Demo ledger using real-time market pricing until a real exchange account and Render environment key are connected.'}
               </p>
             </div>
           )}

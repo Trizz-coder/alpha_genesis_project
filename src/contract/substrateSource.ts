@@ -729,7 +729,12 @@ export const POLKADOT_BOOTSTRAP_SCRIPT = `import { ApiPromise, WsProvider, Keyri
 import { cryptoWaitReady } from '@polkadot/util-crypto';
 
 const WS_ENDPOINT = process.env.PARACHAIN_WS || 'ws://127.0.0.1:9944';
-const ADMIN_URI = process.env.ADMIN_SEED || '//Alice'; // Replace with encrypted keystore/env in prod
+// Travis Bartlett is Owner / RootOwner / EmergencyGuardian. Seeds come from
+// the environment only — never use publicly known dev seed accounts.
+const ADMIN_URI = process.env.ADMIN_SEED;
+const OPERATOR_URI = process.env.OPERATOR_SEED || ADMIN_URI;
+const GUARDIAN_URI = process.env.GUARDIAN_SEED || ADMIN_URI;
+if (!ADMIN_URI) throw new Error('ADMIN_SEED env var is required (Travis owner seed)');
 
 async function sendExtrinsic(api: ApiPromise, signer: any, tx: any, label: string) {
   return new Promise<void>((resolve, reject) => {
@@ -755,11 +760,11 @@ async function main() {
   const api = await ApiPromise.create({ provider });
 
   const keyring = new Keyring({ type: 'sr25519' });
-  const admin = keyring.addFromUri(ADMIN_URI);
-  const operator = keyring.addFromUri('//Bob');
-  const guardian = keyring.addFromUri('//Charlie');
+  const admin = keyring.addFromUri(ADMIN_URI); // Travis Bartlett — Owner / RootOwner
+  const operator = keyring.addFromUri(OPERATOR_URI); // Northwave Operator (Travis-controlled)
+  const guardian = keyring.addFromUri(GUARDIAN_URI); // Travis Bartlett — EmergencyGuardian
 
-  console.log(\`Connected to Alpha Genesis Parachain as Admin: \${admin.address}\`);
+  console.log(\`Connected to Alpha Genesis Parachain as Travis Bartlett (Owner/RootOwner): \${admin.address}\`);
 
   // 1. Bootstrap & Accept Admin Ownership
   await sendExtrinsic(

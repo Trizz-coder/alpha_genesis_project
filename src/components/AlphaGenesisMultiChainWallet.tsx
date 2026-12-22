@@ -1760,7 +1760,7 @@ export const AlphaGenesisWallet: React.FC<AlphaGenesisWalletProps> = ({
                           onClick={() => setSendTo('alpha1y4jckz0st0n8qc6u3mgmal73fwlf69wnxm7apa')}
                           className="rounded border border-slate-300 bg-white px-2 py-0.5 font-mono text-[10px] text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
-                          Use Bob Test Addr
+                          Use Zone Test Addr
                         </button>
                         <button
                           type="button"

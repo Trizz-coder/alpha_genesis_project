@@ -139,7 +139,7 @@ export const AUDIT_FINDINGS: AuditFinding[] = [
     summary:
       'AGW inherits standard ERC20 transfer() and transferFrom(), which move AGW balances between addresses. However, unwrap() enforces require(userAssetClaims[msg.sender][asset] >= amount), and ERC20._update() is not overridden to reassign claims.',
     impact:
-      'If Alice wraps 2 ETH to receive 2 AGW and transfers 1 AGW to Bob, Bob holds 1 AGW but has userAssetClaims[Bob][ETH] == 0. Bob cannot unwrap his AGW for ETH, and Alice retains 2 ETH of claim despite holding only 1 AGW (effectively stranding 1 ETH until AGW returns to Alice).',
+      'If a test depositor wraps 2 ETH to receive 2 AGW and transfers 1 AGW to a test recipient, the recipient holds 1 AGW but has userAssetClaims[recipient][ETH] == 0. The recipient cannot unwrap that AGW for ETH, and the depositor retains 2 ETH of claim despite holding only 1 AGW (effectively stranding 1 ETH until AGW returns to the depositor).',
     recommendation:
       'Either make AGW non-transferable (soulbound receipt token), or replace unified AGW with per-asset ERC-20 wrappers / ERC-1155 multi-token receipts so transferability and redemption claims remain invariant.',
     scenarioKey: 'stranded-transfer',

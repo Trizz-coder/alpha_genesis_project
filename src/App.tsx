@@ -1434,25 +1434,24 @@ export default function App() {
 
   const handleReplayBootstrap = () => {
     let working = resetSubstrateState(true);
-    const alice = working.accounts[0].ss58;
-    const bob = working.accounts[1].ss58;
-    const charlie = working.accounts[2].ss58;
+    const travis = working.accounts[0].ss58;
+    const operator = working.accounts[1].ss58;
 
-    working.activeOrigin = alice;
-    working = execProposeAdmin(working, alice).nextState;
+    working.activeOrigin = travis;
+    working = execProposeAdmin(working, travis).nextState;
     working = execAcceptAdmin(working).nextState;
-    working = execSetRoles(working, bob, charlie).nextState;
+    working = execSetRoles(working, operator, travis).nextState;
     working = execRegisterAsset(working, 1, 2_100_000_000_000_000n, 50_000_000_000n).nextState;
     working = execRegisterAsset(working, 2, 120_000_000n * 10n ** 18n, 5_000n * 10n ** 18n).nextState;
-    working.activeOrigin = bob;
+    working.activeOrigin = operator;
     const res = execConfigureRoute(working, 101, 4, 25, 10_000_000_000n, true);
     working = res.nextState;
-    working.activeOrigin = alice;
+    working.activeOrigin = travis;
 
     setSubState(working);
     setLastExtrinsic(res.record);
     setScenarioNotice(
-      'Replayed scripts/bootstrap-parachain.ts: proposeAdmin -> acceptAdmin -> setRoles(Bob, Charlie) -> registerAsset(wBTC/wETH) -> configureRoute(101).'
+      'Replayed scripts/bootstrap-parachain.ts: proposeAdmin -> acceptAdmin -> setRoles(Northwave Operator, Travis) -> registerAsset(wBTC/wETH) -> configureRoute(101).'
     );
   };
 
@@ -1503,14 +1502,14 @@ export default function App() {
   const handleRunEvmScenario = (key: NonNullable<AuditFinding['scenarioKey']>) => {
     let working = resetEvmState();
     const owner = working.accounts[0].address;
-    const alice = working.accounts[1].address;
-    const bob = working.accounts[2].address;
+    const testDepositor = working.accounts[1].address;
+    const testRecipient = working.accounts[2].address;
     const wbtc = working.assets.find((a) => a.symbol === 'WBTC')!.address;
 
     if (key === 'decimals-mismatch') {
       working.activeCaller = owner;
       working = execSetSupportedAsset(working, wbtc, true).nextState;
-      working.activeCaller = alice;
+      working.activeCaller = testDepositor;
       working = execApproveERC20(working, wbtc, 1n * 10n ** 8n).nextState;
       const res = execWrapERC20(working, wbtc, 1n * 10n ** 8n);
       working = res.nextState;
@@ -1518,23 +1517,23 @@ export default function App() {
       setLastEvmTx(res.tx);
       setSection('claims');
       setScenarioNotice(
-        'Executed AGW-01 PoC: Owner enabled WBTC (8 decimals) and Alice wrapped 1.0 WBTC (100,000,000 units), minting only 0.0000000001 AGW due to missing decimal scaling.'
+        'Executed AGW-01 PoC: Travis (Owner) enabled WBTC (8 decimals) and a test depositor wrapped 1.0 WBTC (100,000,000 units), minting only 0.0000000001 AGW due to missing decimal scaling.'
       );
       return;
     }
 
     if (key === 'stranded-transfer') {
-      working.activeCaller = alice;
+      working.activeCaller = testDepositor;
       working = execWrapNative(working, 2n * 10n ** 18n).nextState;
-      working = execTransferAGW(working, bob, 1n * 10n ** 18n).nextState;
-      working.activeCaller = bob;
+      working = execTransferAGW(working, testRecipient, 1n * 10n ** 18n).nextState;
+      working.activeCaller = testRecipient;
       const res = execUnwrap(working, NATIVE_COIN, 1n * 10n ** 18n);
       working = res.nextState;
       setEvmState(working);
       setLastEvmTx(res.tx);
       setSection('claims');
       setScenarioNotice(
-        'Executed AGW-02 PoC: Alice wrapped 2 ETH, transferred 1 AGW to Bob, and Bob reverted on unwrap(address(0), 1e18) with "Insufficient claim for asset".'
+        'Executed AGW-02 PoC: A test depositor wrapped 2 ETH, transferred 1 AGW to a test recipient, and the recipient reverted on unwrap(address(0), 1e18) with "Insufficient claim for asset".'
       );
       return;
     }
@@ -1542,40 +1541,40 @@ export default function App() {
     if (key === 'receive-noop') {
       working.activeCaller = owner;
       working = execSetSupportedAsset(working, NATIVE_COIN, false).nextState;
-      working.activeCaller = alice;
+      working.activeCaller = testDepositor;
       const res = execReceiveNative(working, 1n * 10n ** 18n);
       working = res.nextState;
       setEvmState(working);
       setLastEvmTx(res.tx);
       setSection('claims');
       setScenarioNotice(
-        'Executed AGW-03 PoC: Owner disabled NATIVE_COIN, then Alice sent 1 ETH directly to receive(). It succeeded without minting AGW.'
+        'Executed AGW-03 PoC: Travis (Owner) disabled NATIVE_COIN, then a test depositor sent 1 ETH directly to receive(). It succeeded without minting AGW.'
       );
       return;
     }
 
     if (key === 'owner-guard') {
-      working.activeCaller = alice;
+      working.activeCaller = testDepositor;
       const res = execSetSupportedAsset(working, wbtc, true);
       working = res.nextState;
       setEvmState(working);
       setLastEvmTx(res.tx);
       setSection('admin');
       setScenarioNotice(
-        'Executed AGW-04 check: Non-owner Alice attempted setSupportedAsset(WBTC, true) and reverted with OwnableUnauthorizedAccount.'
+        'Executed AGW-04 check: A non-owner test account attempted setSupportedAsset(WBTC, true) and reverted with OwnableUnauthorizedAccount.'
       );
     }
   };
 
   const handleRunSubstrateScenario = (key: NonNullable<SubstrateAuditFinding['scenarioKey']>) => {
     let working = resetSubstrateState(false);
-    const alice = working.accounts[0].ss58;
-    const bob = working.accounts[1].ss58;
+    const travis = working.accounts[0].ss58;
+    const operator = working.accounts[1].ss58;
 
     if (key === 'claim-overwrite') {
       const claimId = '0x' + 'aa'.repeat(32);
       const hashlock = sha256HexBytes32(randomBytes32Hex());
-      working.activeOrigin = bob;
+      working.activeOrigin = operator;
       working = execCreateIlpClaim(working, claimId, 101, 1, 40_000_000n, hashlock, working.blockNumber + 50).nextState;
       const res = execCreateIlpClaim(working, claimId, 101, 1, 20_000_000n, hashlock, working.blockNumber + 50);
       working = res.nextState;
@@ -1583,16 +1582,16 @@ export default function App() {
       setLastExtrinsic(res.record);
       setSection('claims');
       setScenarioNotice(
-        'Executed PAL-01 PoC: Bob submitted create_ilp_claim twice with the same ClaimId (0xaaaa...). The second call overwrote UserClaims without checking contains_key, stranding the first 0.40 wBTC.'
+        'Executed PAL-01 PoC: The Northwave Operator test account submitted create_ilp_claim twice with the same ClaimId (0xaaaa...). The second call overwrote UserClaims without checking contains_key, stranding the first 0.40 wBTC.'
       );
       return;
     }
 
     if (key === 'route-saturation') {
-      working.activeOrigin = alice;
+      working.activeOrigin = travis;
       working = execAttestReserveLock(working, 1, 2, 1, 20_000_000_000n).nextState;
-      working = execMintWrapped(working, 1, bob, 10_000_000_000n).nextState;
-      working.activeOrigin = bob;
+      working = execMintWrapped(working, 1, operator, 10_000_000_000n).nextState;
+      working.activeOrigin = operator;
       working = execCreateIlpClaim(
         working,
         randomBytes32Hex(),
@@ -1623,27 +1622,27 @@ export default function App() {
     }
 
     if (key === 'role-none-revoke') {
-      working.activeOrigin = alice;
+      working.activeOrigin = travis;
       const res = execSetRoles(working, null, null);
       working = res.nextState;
       setSubState(working);
       setLastExtrinsic(res.record);
       setSection('claims');
       setScenarioNotice(
-        'Executed PAL-03 PoC: RootOwner called set_roles(None, None). RolesUpdated emitted (None, None), yet Bob remains RouteOperator and Charlie remains EmergencyGuardian in storage.'
+        'Executed PAL-03 PoC: RootOwner called set_roles(None, None). RolesUpdated emitted (None, None), yet the Northwave Operator remains RouteOperator and Travis remains EmergencyGuardian in storage.'
       );
       return;
     }
 
     if (key === 'por-invariant') {
-      working.activeOrigin = alice;
-      const res = execMintWrapped(working, 1, bob, 500_000_000n); // exceeds 2.0 BTC reserves (1.0 minted, trying +5.0)
+      working.activeOrigin = travis;
+      const res = execMintWrapped(working, 1, operator, 500_000_000n); // exceeds 2.0 BTC reserves (1.0 minted, trying +5.0)
       working = res.nextState;
       setSubState(working);
       setLastExtrinsic(res.record);
       setSection('events');
       setScenarioNotice(
-        'Verified PAL-04 PoR Guard: Attempted mint_wrapped(wBTC, Bob, 5.0 wBTC) against 2.0 BTC VerifiedLockedReserves; pallet rejected with InsufficientLockedReserves.'
+        'Verified PAL-04 PoR Guard: Attempted mint_wrapped(wBTC, Northwave Operator, 5.0 wBTC) against 2.0 BTC VerifiedLockedReserves; pallet rejected with InsufficientLockedReserves.'
       );
     }
   };
@@ -1718,7 +1717,7 @@ export default function App() {
   const handleRunIlpScenario = async (key: IlpAuditFinding['scenarioKey']) => {
     const preimage = generateRandomPreimageHex();
     const cond = await sha256Hex(preimage);
-    const bob = subState.accounts[1].ss58;
+    const operator = subState.accounts[1].ss58;
 
     if (key === 'replay') {
       const pkt: IlpPreparePacket = {
@@ -1728,7 +1727,7 @@ export default function App() {
         expiresAt: Date.now() + 60_000,
         metadata: {
           assetSymbol: 'AGW',
-          recipientAccount: bob,
+          recipientAccount: operator,
           targetLayer: 'zone',
           assetIdOrDenom: 'voucher.agw',
         },
@@ -1750,7 +1749,7 @@ export default function App() {
         expiresAt: Date.now() + 60_000,
         metadata: {
           assetSymbol: 'AGW',
-          recipientAccount: bob,
+          recipientAccount: operator,
           targetLayer: 'zone',
           assetIdOrDenom: 'voucher.agw',
         },
@@ -1771,7 +1770,7 @@ export default function App() {
         expiresAt: Date.now() + 60_000,
         metadata: {
           assetSymbol: 'AGW',
-          recipientAccount: bob,
+          recipientAccount: operator,
           targetLayer: 'parachain',
           assetIdOrDenom: '999',
         },

@@ -2,7 +2,7 @@ import { formatUnits, parseUnits } from './evmSimulator';
 
 export const EPOCH_LENGTH_BLOCKS = 100;
 const MAX_U128 = (1n << 128n) - 1n;
-const STORAGE_KEY = 'alpha_genesis_substrate_v2';
+const STORAGE_KEY = 'alpha_genesis_substrate_v3_travis_owner';
 
 export type DomainId = 1 | 2 | 3 | 4;
 
@@ -112,23 +112,23 @@ export interface SubstrateState {
 export const SUBSTRATE_ACCOUNTS: SubstrateAccount[] = [
   {
     ss58: '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY',
-    label: 'Alice',
-    uriHint: '//Alice',
+    label: 'Travis Bartlett (Owner)',
+    uriHint: 'Owner wallet — RootOwner & EmergencyGuardian',
   },
   {
     ss58: '5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty',
-    label: 'Bob',
-    uriHint: '//Bob',
+    label: 'Northwave Operator (Travis)',
+    uriHint: 'Owner-controlled RouteOperator wallet',
   },
   {
     ss58: '5FLSigC9HGRKVhB9FiEo4Y3koPsNmBmLJbpXg2mp1hXcS59Y',
-    label: 'Charlie',
-    uriHint: '//Charlie',
+    label: 'Test User',
+    uriHint: 'Simulator test account (no roles)',
   },
   {
     ss58: '5DAAnrj7VHTznn2AWBemMuyBwZWs6FNFjdyVXUeYum3PTXFy',
-    label: 'Dave',
-    uriHint: '//Dave',
+    label: 'Test Recipient',
+    uriHint: 'Simulator test account (no roles)',
   },
 ];
 
@@ -289,15 +289,14 @@ function getU128(map: Record<string | number, string> | undefined, key: string |
 }
 
 export function createInitialSubstrateState(uninitialized = false): SubstrateState {
-  const alice = SUBSTRATE_ACCOUNTS[0].ss58;
-  const bob = SUBSTRATE_ACCOUNTS[1].ss58;
-  const charlie = SUBSTRATE_ACCOUNTS[2].ss58;
+  const travis = SUBSTRATE_ACCOUNTS[0].ss58; // Travis Bartlett — Owner / RootOwner / EmergencyGuardian
+  const operator = SUBSTRATE_ACCOUNTS[1].ss58; // Northwave Operator (Travis-controlled RouteOperator)
 
   if (uninitialized) {
     return {
       blockNumber: 4812100,
       epochLength: EPOCH_LENGTH_BLOCKS,
-      activeOrigin: alice,
+      activeOrigin: travis,
       accounts: SUBSTRATE_ACCOUNTS,
       knownAssets: PARACHAIN_ASSETS,
       rootOwner: null,
@@ -319,13 +318,13 @@ export function createInitialSubstrateState(uninitialized = false): SubstrateSta
   return {
     blockNumber: 4812100,
     epochLength: EPOCH_LENGTH_BLOCKS,
-    activeOrigin: alice,
+    activeOrigin: travis,
     accounts: SUBSTRATE_ACCOUNTS,
     knownAssets: PARACHAIN_ASSETS,
-    rootOwner: alice,
+    rootOwner: travis,
     pendingOwner: null,
-    routeOperator: bob,
-    emergencyGuardian: charlie,
+    routeOperator: operator,
+    emergencyGuardian: travis,
     globalPaused: false,
     assets: {
       1: {
@@ -352,7 +351,7 @@ export function createInitialSubstrateState(uninitialized = false): SubstrateSta
       2: '0',
     },
     userBalances: {
-      [bob]: {
+      [operator]: {
         1: '100000000', // 1.0 wBTC ready for HTLC claim testing
       },
     },
@@ -384,26 +383,26 @@ export function createInitialSubstrateState(uninitialized = false): SubstrateSta
         id: 'sub-boot-1',
         blockNumber: 4812095,
         timestamp: '09:00:00',
-        caller: alice,
-        callName: 'propose_admin -> accept_admin -> set_roles(Bob, Charlie)',
+        caller: travis,
+        callName: 'propose_admin -> accept_admin -> set_roles(Northwave Operator, Travis)',
         callIndex: 2,
         weight: 30000,
-        encodedHex: encodeCallHex(2, [bob, charlie]),
+        encodedHex: encodeCallHex(2, [operator, travis]),
         outcome: 'Ok',
         events: [
           {
             pallet: 'AlphaGenesis',
             variant: 'RolesUpdated',
-            fields: { operator: shortSs58(bob), guardian: shortSs58(charlie) },
+            fields: { operator: shortSs58(operator), guardian: shortSs58(travis) },
           },
         ],
-        note: 'Bootstrapped from @polkadot/api script: RootOwner=Alice, RouteOperator=Bob, EmergencyGuardian=Charlie.',
+        note: 'Bootstrapped from @polkadot/api script: RootOwner=Travis Bartlett, RouteOperator=Northwave Operator (Travis), EmergencyGuardian=Travis Bartlett.',
       },
       {
         id: 'sub-boot-2',
         blockNumber: 4812096,
         timestamp: '09:00:06',
-        caller: alice,
+        caller: travis,
         callName: 'register_asset(asset_id: 1, cap: 2100000000000000, epoch: 50000000000)',
         callIndex: 3,
         weight: 10000,
@@ -421,7 +420,7 @@ export function createInitialSubstrateState(uninitialized = false): SubstrateSta
         id: 'sub-boot-3',
         blockNumber: 4812097,
         timestamp: '09:00:12',
-        caller: bob,
+        caller: operator,
         callName: 'configure_route(route_id: 101, domain: 4, fee_bps: 25, max_flow: 10000000000, active: true)',
         callIndex: 9,
         weight: 10000,
@@ -439,7 +438,7 @@ export function createInitialSubstrateState(uninitialized = false): SubstrateSta
         id: 'sub-boot-4',
         blockNumber: 4812098,
         timestamp: '09:00:18',
-        caller: alice,
+        caller: travis,
         callName: 'attest_reserve_lock(domain: 1, nonce: 1, asset_id: 1, amount: 200000000)',
         callIndex: 4,
         weight: 10000,
@@ -457,20 +456,20 @@ export function createInitialSubstrateState(uninitialized = false): SubstrateSta
         id: 'sub-boot-5',
         blockNumber: 4812099,
         timestamp: '09:00:24',
-        caller: alice,
-        callName: 'mint_wrapped(asset_id: 1, recipient: Bob, amount: 100000000)',
+        caller: travis,
+        callName: 'mint_wrapped(asset_id: 1, recipient: Northwave Operator, amount: 100000000)',
         callIndex: 5,
         weight: 10000,
-        encodedHex: encodeCallHex(5, [1, bob, 100000000n]),
+        encodedHex: encodeCallHex(5, [1, operator, 100000000n]),
         outcome: 'Ok',
         events: [
           {
             pallet: 'AlphaGenesis',
             variant: 'WrappedMinted',
-            fields: { asset_id: '1', to: shortSs58(bob), amount: '100000000' },
+            fields: { asset_id: '1', to: shortSs58(operator), amount: '100000000' },
           },
         ],
-        note: '1.0 wBTC minted to Bob against 2.0 BTC verified L1 reserves.',
+        note: '1.0 wBTC minted to Northwave Operator against 2.0 BTC verified L1 reserves.',
       },
     ],
   };

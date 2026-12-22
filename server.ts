@@ -1271,7 +1271,7 @@ async function startServer() {
       res.status(400).json({
         ok: false,
         error:
-          'ALPHA_ZONE_MNEMONIC is not configured in AI Studio Settings > Secrets yet (Step 6). Add ALPHA_ZONE_MNEMONIC and fund its alpha1... address (Step 5) before running the packet test.',
+          'ALPHA_ZONE_MNEMONIC is not configured in Render Dashboard > alpha-genesis-env Environment Group yet (Step 6). Add ALPHA_ZONE_MNEMONIC and fund its alpha1... address (Step 5) before running the packet test.',
       });
       return;
     }
@@ -1309,7 +1309,7 @@ async function startServer() {
     res.json({
       configured,
       model: 'gemini-4-hydrogen',
-      secretsLocation: 'AI Studio Settings > Secrets',
+      secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     });
   });
 
@@ -1404,7 +1404,7 @@ async function startServer() {
       if (!apiKey) {
         res.status(503).json({
           ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in AI Studio Settings > Secrets.',
+          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
         });
         return;
       }
@@ -1551,7 +1551,7 @@ async function startServer() {
       if (!apiKey) {
         res.status(503).json({
           ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in AI Studio Settings > Secrets.',
+          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
         });
         return;
       }
@@ -1753,7 +1753,7 @@ async function startServer() {
         '2. Never claim to hold a FINRA/SEC stockbroker license, never claim unverified sandbox reserves are real backing, and never guarantee "nothing but profit".',
         '3. Never unlock real-money trading or transfer real funds automatically — trading tools run strictly in Paper Mode.',
         '4. Never invent prices, compiler statuses, secrets, on-chain balances, or diagnostics — report strictly what the tools and live context return.',
-        '5. API KEYS & SECRETS: Never invent, generate, ask the user to type, or put API keys into any in-app UI or chat. Always inspect real backend readiness via `inspect_diagnostics` or `run_full_system_repair`: explain clearly which built-in systems (AI Brain, Voice Mic/TTS, CoinGecko Crypto, Yahoo Finance Stocks & 7-Algo Quant, Paper Trading, Wallets, ILP/EVM/Substrate) ALREADY run live with zero extra keys, and list which optional secrets (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_WITHDRAW_KEY_NAME`, `BANXA_SUBDOMAIN`, `MERCURYO_WIDGET_ID`, `ALPHA_ZONE_MNEMONIC`, `ALPHA_ZONE_RPC_URL`, `ALPHA_ZONE_COUNTERPARTY_ADDRESS`) are managed externally in AI Studio Settings > Secrets.',
+        '5. API KEYS & SECRETS: Never invent, generate, ask the user to type, or put API keys into any in-app UI or chat. Always inspect real backend readiness via `inspect_diagnostics` or `run_full_system_repair`: explain clearly which built-in systems (AI Brain, Voice Mic/TTS, CoinGecko Crypto, Yahoo Finance Stocks & 7-Algo Quant, Paper Trading, Wallets, ILP/EVM/Substrate) ALREADY run live with zero extra keys, and list which optional secrets (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_WITHDRAW_KEY_NAME`, `BANXA_SUBDOMAIN`, `MERCURYO_WIDGET_ID`, `ALPHA_ZONE_MNEMONIC`, `ALPHA_ZONE_RPC_URL`, `ALPHA_ZONE_COUNTERPARTY_ADDRESS`) are managed externally in Render Dashboard > alpha-genesis-env Environment Group.',
         '',
         `ACTIVE SCREEN: ${safeModule}`,
         `LIVE APP BRAIN CONTEXT:\n${serializedContext}`,
@@ -1913,7 +1913,7 @@ async function startServer() {
       if (!apiKey) {
         res.status(503).json({
           ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in AI Studio Settings > Secrets.',
+          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
         });
         return;
       }
@@ -1979,7 +1979,7 @@ async function startServer() {
       if (!apiKey) {
         res.status(503).json({
           ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in AI Studio Settings > Secrets.',
+          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
         });
         return;
       }
@@ -2569,7 +2569,7 @@ async function startServer() {
       if (!apiKey) {
         res.status(503).json({
           ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in AI Studio Settings > Secrets.',
+          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
         });
         return;
       }
@@ -3030,7 +3030,7 @@ async function startServer() {
       alphaZoneCounterpartyAddressConfigured: Boolean(alphaZoneHop.counterpartyAddress),
       alphaZoneReady: alphaZoneHop.mnemonicConfigured && Boolean(alphaZoneHop.counterpartyAddress),
       optionalPartnerSecretsNeeded,
-      secretsLocation: 'AI Studio Settings > Secrets',
+      secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     };
   }
 
@@ -3157,7 +3157,7 @@ async function startServer() {
 
     const capabilities = getIntegrationCapabilities();
     if (!capabilities.geminiBrainReady) {
-      details.push('Warning: GEMINI_API_KEY is not configured in AI Studio Settings > Secrets.');
+      details.push('Warning: GEMINI_API_KEY is not configured in Render Dashboard > alpha-genesis-env Environment Group.');
     } else {
       details.push('Gemini AI Brain + Voice Transcription + TTS: Configured and operational.');
     }
@@ -3524,7 +3524,7 @@ async function startServer() {
     if (!keys) {
       res.status(503).json({
         ok: false,
-        error: 'Kraken API keys are not configured. Add KRAKEN_API_KEY and KRAKEN_API_SECRET in AI Studio Settings > Secrets first.',
+        error: 'Kraken API keys are not configured. Add KRAKEN_API_KEY and KRAKEN_API_SECRET in Render Dashboard > alpha-genesis-env Environment Group first.',
       });
       return;
     }

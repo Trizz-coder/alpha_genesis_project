@@ -108,7 +108,7 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
   const [zoneStatus, setZoneStatus] = useState<ZoneStatusResponse | null>(null);
   const [loadingZone, setLoadingZone] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [hopRecipient, setHopRecipient] = useState<string>(ALPHA_GENESIS_ZONE_INFO.zoneAccounts.bob);
+  const [hopRecipient, setHopRecipient] = useState<string>(ALPHA_GENESIS_ZONE_INFO.zoneAccounts.testUser);
   const [hopAmount, setHopAmount] = useState<string>('100');
   const [testingHop, setTestingHop] = useState(false);
   const [hopResult, setHopResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -972,7 +972,7 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                 Verified Devnet &amp; Related Addresses
               </div>
               {[
-                { key: 'bob', label: 'Zone Bob (test)', addr: ALPHA_GENESIS_ZONE_INFO.zoneAccounts.bob },
+                { key: 'test-user', label: 'Zone Test User', addr: ALPHA_GENESIS_ZONE_INFO.zoneAccounts.testUser },
                 { key: 'z-relayer', label: 'Zone Relayer', addr: ALPHA_GENESIS_ZONE_INFO.zoneAccounts.relayer },
                 { key: 'z-val', label: 'Zone Validator', addr: ALPHA_GENESIS_ZONE_INFO.zoneAccounts.validator },
                 { key: 'cp-relayer', label: 'Counterparty Relayer', addr: ALPHA_GENESIS_ZONE_INFO.counterpartyAccounts.relayer },

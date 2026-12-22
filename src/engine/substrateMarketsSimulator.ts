@@ -61,17 +61,17 @@ export interface SubstrateMarketsState {
   logs: MarketsExtrinsicLog[];
 }
 
-const MARKETS_STORAGE_KEY = 'alpha_genesis_substrate_markets_v1';
+const MARKETS_STORAGE_KEY = 'alpha_genesis_substrate_markets_v2_travis_owner';
 export const QUOTE_ASSET_ID = 1984;
 export const DEFAULT_PRICE_SCALE = 1_000_000n; // 1e6
 
 function makeDefaultInstruments(accounts: SubstrateAccount[]): Record<string, MarketInstrumentState> {
-  const alice = accounts[0]?.ss58 || '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
-  const bob = accounts[1]?.ss58 || '5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty';
+  const travis = accounts[0]?.ss58 || '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
+  const operator = accounts[1]?.ss58 || '5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty';
   return {
     wBTC: {
       ticker: 'wBTC',
-      owner: alice,
+      owner: travis,
       assetId: 10,
       kind: 'ZoneWrapped',
       oraclePriceUsdc: '94250000000', // $94,250.000000
@@ -81,7 +81,7 @@ function makeDefaultInstruments(accounts: SubstrateAccount[]): Record<string, Ma
     },
     wETH: {
       ticker: 'wETH',
-      owner: alice,
+      owner: travis,
       assetId: 11,
       kind: 'ZoneWrapped',
       oraclePriceUsdc: '3340000000', // $3,340.000000
@@ -91,7 +91,7 @@ function makeDefaultInstruments(accounts: SubstrateAccount[]): Record<string, Ma
     },
     NVDA: {
       ticker: 'NVDA',
-      owner: bob,
+      owner: operator,
       assetId: 201,
       kind: 'TokenizedEquity',
       oraclePriceUsdc: '138500000', // $138.500000
@@ -101,7 +101,7 @@ function makeDefaultInstruments(accounts: SubstrateAccount[]): Record<string, Ma
     },
     AAPL: {
       ticker: 'AAPL',
-      owner: bob,
+      owner: operator,
       assetId: 202,
       kind: 'TokenizedEquity',
       oraclePriceUsdc: '229400000', // $229.400000
@@ -116,7 +116,7 @@ export function createInitialMarketsState(accounts: SubstrateAccount[]): Substra
   const assetBalances: Record<string, Record<number, string>> = {};
   accounts.forEach((acc, idx) => {
     assetBalances[acc.ss58] = {
-      [QUOTE_ASSET_ID]: idx === 0 ? '250000000000' : '50000000000', // $250k Alice / $50k others
+      [QUOTE_ASSET_ID]: idx === 0 ? '250000000000' : '50000000000', // $250k Travis (Owner) / $50k others
       10: idx === 0 ? '2500000' : '0',
       11: idx === 0 ? '15000000' : '0',
       201: idx === 1 ? '50000000' : '0',

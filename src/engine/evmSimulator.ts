@@ -65,22 +65,22 @@ export interface EvmState {
   txLog: TxRecord[];
 }
 
-const STORAGE_KEY = 'alpha_genesis_wrapper_evm_v1';
+const STORAGE_KEY = 'alpha_genesis_wrapper_evm_v2_travis_owner';
 
 export const DEFAULT_ACCOUNTS: SimAccount[] = [
   {
     address: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
-    label: 'Owner (Deployer)',
+    label: 'Travis Bartlett (Owner)',
     role: 'initialOwner',
   },
   {
     address: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
-    label: 'Alice',
+    label: 'Test Depositor',
     role: 'Depositor',
   },
   {
     address: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC',
-    label: 'Bob',
+    label: 'Test Recipient',
     role: 'Recipient',
   },
 ];
@@ -171,8 +171,8 @@ export function buildCalldata(fnName: string, args: (string | boolean | bigint)[
 
 export function createInitialEvmState(): EvmState {
   const owner = DEFAULT_ACCOUNTS[0].address;
-  const alice = DEFAULT_ACCOUNTS[1].address;
-  const bob = DEFAULT_ACCOUNTS[2].address;
+  const testDepositor = DEFAULT_ACCOUNTS[1].address;
+  const testRecipient = DEFAULT_ACCOUNTS[2].address;
 
   const weth = DEFAULT_ASSETS[1].address;
   const wbtc = DEFAULT_ASSETS[2].address;
@@ -181,7 +181,7 @@ export function createInitialEvmState(): EvmState {
   return {
     blockNumber: 21450810,
     owner,
-    activeCaller: alice,
+    activeCaller: testDepositor,
     contractNativeBalance: '0',
     assets: DEFAULT_ASSETS,
     accounts: DEFAULT_ACCOUNTS,
@@ -199,13 +199,13 @@ export function createInitialEvmState(): EvmState {
     },
     userAssetClaims: {
       [owner]: {},
-      [alice]: {},
-      [bob]: {},
+      [testDepositor]: {},
+      [testRecipient]: {},
     },
     agwBalances: {
       [owner]: '0',
-      [alice]: '0',
-      [bob]: '0',
+      [testDepositor]: '0',
+      [testRecipient]: '0',
     },
     agwTotalSupply: '0',
     externalBalances: {
@@ -215,13 +215,13 @@ export function createInitialEvmState(): EvmState {
         [wbtc]: (2n * 10n ** 8n).toString(),
         [usdc]: (25000n * 10n ** 6n).toString(),
       },
-      [alice]: {
+      [testDepositor]: {
         [NATIVE_COIN]: (18n * 10n ** 18n).toString(),
         [weth]: (12n * 10n ** 18n).toString(),
         [wbtc]: (5n * 10n ** 8n).toString(),
         [usdc]: (50000n * 10n ** 6n).toString(),
       },
-      [bob]: {
+      [testRecipient]: {
         [NATIVE_COIN]: (10n * 10n ** 18n).toString(),
         [weth]: (4n * 10n ** 18n).toString(),
         [wbtc]: (1n * 10n ** 8n).toString(),
@@ -230,10 +230,10 @@ export function createInitialEvmState(): EvmState {
     },
     externalAllowances: {
       [owner]: {},
-      [alice]: {
+      [testDepositor]: {
         [weth]: (5n * 10n ** 18n).toString(),
       },
-      [bob]: {},
+      [testRecipient]: {},
     },
     txLog: [
       {

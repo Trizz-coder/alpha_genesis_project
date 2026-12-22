@@ -39,7 +39,7 @@ export const ALPHA_GENESIS_ZONE_INFO = {
   zoneAccounts: {
     validator: 'alpha1amdk3pu67xazr96h2uh4e9s9frfzjcsc53wt6j',
     relayer: 'alpha1ygckyuzqcqzmfsaujvc8euj37jv57a3cm76xvc',
-    bob: 'alpha1y4jckz0st0n8qc6u3mgmal73fwlf69wnxm7apa',
+    testUser: 'alpha1y4jckz0st0n8qc6u3mgmal73fwlf69wnxm7apa',
   },
   counterpartyAccounts: {
     validator: 'alpha1hk95qwnu0wwzzvjn7ughhx9ysg43q047xg4kq7',

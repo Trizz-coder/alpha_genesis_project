@@ -86,7 +86,7 @@ export interface Receipt {
 export interface LiveGates {
   exchangeConnected: boolean; // Kraken server keys configured
   brokerConnected: boolean; // Licensed stock broker connected
-  apiKeysInSecrets: boolean; // Keys stored in AI Studio Settings > Secrets
+  apiKeysInSecrets: boolean; // Keys stored in Render Dashboard > alpha-genesis-env Environment Group
   liveEnabledByOwner: boolean; // Owner flipped the live switch on this screen
 }
 
@@ -536,7 +536,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     if (!krakenPrereqsMet) {
       setNotice({
         ok: false,
-        text: 'Add KRAKEN_API_KEY and KRAKEN_API_SECRET in AI Studio Settings > Secrets first.',
+        text: 'Add KRAKEN_API_KEY and KRAKEN_API_SECRET in Render Dashboard > alpha-genesis-env Environment Group first.',
       });
       return;
     }
@@ -949,7 +949,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
               <div className="text-sm font-semibold">
                 {krakenLiveArmed
                   ? 'Live Kraken CAD Cash-Out Armed · Paper Stocks Still Simulated'
-                  : 'Real Money Locked Until Secrets & Owner Switch Are Enabled'}
+                  : 'Real Money Locked Until Render Keys & Owner Switch Are Enabled'}
               </div>
               <p className="leading-relaxed opacity-90">
                 Real CAD cash-out sends crypto from your Alpha Genesis Wallet to Kraken, sells for CAD, and withdraws via{' '}
@@ -1274,8 +1274,8 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         {cashOutStatus.withdrawKeyConfigured
-                          ? 'KRAKEN_WITHDRAW_KEY_NAME is set in Secrets. When unchecked, Kraken sells for CAD and gives you exact Kraken-app withdrawal steps.'
-                          : 'KRAKEN_WITHDRAW_KEY_NAME is not set in Secrets. Default safe mode sells for CAD on Kraken and guides your manual withdrawal tap in the Kraken app.'}
+                          ? 'KRAKEN_WITHDRAW_KEY_NAME is set in the Render env group. When unchecked, Kraken sells for CAD and gives you exact Kraken-app withdrawal steps.'
+                          : 'KRAKEN_WITHDRAW_KEY_NAME is not set in the Render env group. Default safe mode sells for CAD on Kraken and guides your manual withdrawal tap in the Kraken app.'}
                       </div>
                     </div>
                   </label>
@@ -1430,7 +1430,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                                 : !stepUp2faConfirmed
                                   ? 'Confirm Step-Up 2FA Above First'
                                   : !krakenPrereqsMet
-                                    ? 'Add Kraken Secrets First'
+                                    ? 'Add Kraken Keys in Render First'
                                     : !firebaseUser
                                       ? 'Sign In with Google First'
                                       : !gates.liveEnabledByOwner
@@ -1798,8 +1798,8 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           {cashOutStatus.banxaConfigured
-                            ? 'BANXA_SUBDOMAIN detected in Secrets'
-                            : 'Needs BANXA_SUBDOMAIN in Secrets'}
+                            ? 'BANXA_SUBDOMAIN detected in Render env group'
+                            : 'Needs BANXA_SUBDOMAIN in Render env group'}
                         </div>
                       </div>
                       <span
@@ -1820,8 +1820,8 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           {cashOutStatus.mercuryoConfigured
-                            ? 'MERCURYO_WIDGET_ID detected in Secrets'
-                            : 'Needs MERCURYO_WIDGET_ID in Secrets'}
+                            ? 'MERCURYO_WIDGET_ID detected in Render env group'
+                            : 'Needs MERCURYO_WIDGET_ID in Render env group'}
                         </div>
                       </div>
                       <span
@@ -1941,7 +1941,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                                 className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                               >
                                 <RefreshCw className={`h-3 w-3 ${loadingBuyState ? 'animate-spin' : ''}`} />
-                                <span>Re-check Partner Secrets</span>
+                                <span>Re-check Render Env Keys</span>
                               </button>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] text-slate-600 dark:text-slate-300">
@@ -1962,7 +1962,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                                   Apply for a free Banxa partner account, copy your subdomain (e.g.{' '}
                                   <code className="font-mono">yourbrand</code>), and save it as{' '}
                                   <code className="font-mono">BANXA_SUBDOMAIN</code> in{' '}
-                                  <strong>AI Studio Settings → Secrets</strong>.
+                                  <strong>Render Dashboard → alpha-genesis-env Environment Group</strong>.
                                 </p>
                               </div>
                               <div className="rounded-lg border border-slate-200/70 dark:border-slate-800/80 p-3 space-y-1">
@@ -1981,7 +1981,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                                 <p>
                                   Register for a free Mercuryo partner widget ID, then save it as{' '}
                                   <code className="font-mono">MERCURYO_WIDGET_ID</code> in{' '}
-                                  <strong>AI Studio Settings → Secrets</strong>. Never paste credentials in chat.
+                                  <strong>Render Dashboard → alpha-genesis-env Environment Group</strong>. Never paste credentials in chat.
                                 </p>
                               </div>
                             </div>
@@ -2405,12 +2405,12 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
               )}
               <div>
                 <div className="font-medium text-slate-900 dark:text-slate-100">
-                  Kraken API keys in Server Secrets
+                  Kraken API keys in Render env group
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   {gates.apiKeysInSecrets
                     ? 'KRAKEN_API_KEY & KRAKEN_API_SECRET detected'
-                    : 'Set KRAKEN_API_KEY & KRAKEN_API_SECRET in Secrets'}
+                    : 'Set KRAKEN_API_KEY & KRAKEN_API_SECRET in Render env group'}
                 </div>
               </div>
             </li>
@@ -2522,7 +2522,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                 if (!krakenPrereqsMet) {
                   setNotice({
                     ok: false,
-                    text: 'Live switch refused — missing gates: Kraken API keys (KRAKEN_API_KEY and KRAKEN_API_SECRET) in AI Studio Settings > Secrets. Live stock orders also require a licensed broker connection.',
+                    text: 'Live switch refused — missing gates: Kraken API keys (KRAKEN_API_KEY and KRAKEN_API_SECRET) in Render Dashboard > alpha-genesis-env Environment Group. Live stock orders also require a licensed broker connection.',
                   });
                   return;
                 }
@@ -2539,7 +2539,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
               <Building2 className="h-3.5 w-3.5" />
               <span>
                 {!krakenPrereqsMet
-                  ? 'Live Switch Locked (Add Kraken Secrets)'
+                  ? 'Live Switch Locked (Add Kraken Keys in Render)'
                   : gates.liveEnabledByOwner
                     ? 'Disable Live Mode'
                     : 'Enable Live Kraken Cash-Out'}
@@ -2553,7 +2553,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <RefreshCw className="h-3 w-3" />
-                <span>Re-check Server Secrets Status</span>
+                <span>Re-check Render Env Status</span>
               </button>
             )}
           </div>

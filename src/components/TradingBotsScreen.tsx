@@ -311,7 +311,7 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
                 </span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Live trading unlocks only when all 3 gates below are true simultaneously. API keys must be stored in AI Studio Settings &gt; Secrets.
+                Live trading unlocks only when all 3 gates below are true simultaneously. API keys must be stored in Render Dashboard &gt; alpha-genesis-env Environment Group.
               </p>
             </div>
           </div>

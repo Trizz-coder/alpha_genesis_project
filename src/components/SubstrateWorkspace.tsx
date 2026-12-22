@@ -324,7 +324,7 @@ export const SubstrateWorkspace: React.FC<SubstrateWorkspaceProps> = ({
                 Parachain Origin Account
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Select AccountId32 origin for dispatchables (Alice=RootOwner, Bob=RouteOperator, Charlie=Guardian)
+                Select AccountId32 origin for dispatchables (Travis Bartlett=RootOwner & EmergencyGuardian, Northwave Operator=RouteOperator)
               </p>
             </div>
             <div className="flex items-center gap-2">

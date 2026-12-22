@@ -171,11 +171,11 @@ export function checkLiveTradingTripleGate(params: {
     },
     {
       id: 'secrets',
-      label: 'API keys stored in AI Studio Settings > Secrets',
+      label: 'API keys stored in Render Dashboard > alpha-genesis-env Environment Group',
       passed: params.secretsConfigured,
       detail: params.secretsConfigured
         ? 'Server secret keys detected in environment.'
-        : 'Locked: Server environment keys are missing in AI Studio Settings > Secrets.',
+        : 'Locked: Server environment keys are missing in Render Dashboard > alpha-genesis-env Environment Group.',
     },
     {
       id: 'owner',
