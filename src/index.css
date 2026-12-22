@@ -309,3 +309,29 @@ button, a, [role="button"], input, select, textarea, label {
 .dark [role="dialog"].glass-panel {
   background-color: rgba(11, 17, 32, 0.82) !important;
 }
+
+/*
+ * Light-grey wash fix: the glass override above also matched <body>
+ * (it carries dark:bg-slate-950), making the page itself 82% transparent
+ * over the white browser canvas, and .aurora-canvas was only 0.35 alpha --
+ * together the whole app washed out light grey. The page backdrop must be
+ * solid dark navy; only panels/cards above the particle canvas are glass.
+ * (The 5D particle canvas is fixed above .aurora-canvas, so a solid
+ * backdrop does not hide it -- panels still show particles through them.)
+ */
+html.dark {
+  background-color: #03050b !important;
+  color-scheme: dark;
+}
+html.dark body.bg-slate-50 {
+  background-color: #03050b !important;
+  background-image: none !important;
+  color: #f1f5f9;
+}
+.dark .aurora-canvas {
+  background:
+    radial-gradient(55% 38% at 15% -4%, rgba(56, 189, 248, 0.13) 0%, transparent 70%),
+    radial-gradient(48% 36% at 88% 2%, rgba(99, 102, 241, 0.12) 0%, transparent 72%),
+    radial-gradient(40% 32% at 52% 96%, rgba(16, 185, 129, 0.06) 0%, transparent 75%),
+    linear-gradient(180deg, #050914 0%, #03050b 100%) !important;
+}
