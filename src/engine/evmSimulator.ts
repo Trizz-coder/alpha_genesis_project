@@ -63,6 +63,7 @@ export interface EvmState {
   externalBalances: Record<string, Record<string, string>>; // user -> asset -> uint256 string
   externalAllowances: Record<string, Record<string, string>>; // user -> token -> uint256 string
   txLog: TxRecord[];
+  callerMigratedToOwner?: boolean;
 }
 
 const STORAGE_KEY = 'alpha_genesis_wrapper_evm_v2_travis_owner';
@@ -181,7 +182,8 @@ export function createInitialEvmState(): EvmState {
   return {
     blockNumber: 21450810,
     owner,
-    activeCaller: testDepositor,
+    activeCaller: owner, // Travis Bartlett (Owner) is the default signer; test accounts are opt-in
+    callerMigratedToOwner: true,
     contractNativeBalance: '0',
     assets: DEFAULT_ASSETS,
     accounts: DEFAULT_ACCOUNTS,
@@ -282,6 +284,13 @@ export function loadEvmState(): EvmState {
     if (!raw) return createInitialEvmState();
     const parsed = JSON.parse(raw) as EvmState;
     if (!parsed || !parsed.owner || !parsed.assets) return createInitialEvmState();
+    // One-time migration: older saved state defaulted the signer to the
+    // Test Depositor (0x7099...79C8), so owner-only calls reverted with
+    // OwnableUnauthorizedAccount. Align the signer to the contract owner.
+    if (!parsed.callerMigratedToOwner) {
+      parsed.activeCaller = parsed.owner;
+      parsed.callerMigratedToOwner = true;
+    }
     return parsed;
   } catch {
     return createInitialEvmState();
@@ -339,7 +348,7 @@ export function execSetSupportedAsset(
       calldata,
       valueWei: '0',
       status: 'Reverted',
-      revertReason: `OwnableUnauthorizedAccount(${shortAddr(caller)})`,
+      revertReason: `OwnableUnauthorizedAccount(${shortAddr(caller)}) — only the contract owner (Travis Bartlett, ${shortAddr(next.owner)}) can do this. Switch Active Signer to Travis Bartlett (Owner) and retry.`,
       gasUsed: 24110,
       events: [],
     };
@@ -814,7 +823,7 @@ export function execTransferOwnership(state: EvmState, newOwner: string): Execut
       calldata,
       valueWei: '0',
       status: 'Reverted',
-      revertReason: `OwnableUnauthorizedAccount(${shortAddr(caller)})`,
+      revertReason: `OwnableUnauthorizedAccount(${shortAddr(caller)}) — only the contract owner (Travis Bartlett, ${shortAddr(next.owner)}) can do this. Switch Active Signer to Travis Bartlett (Owner) and retry.`,
       gasUsed: 23810,
       events: [],
     };

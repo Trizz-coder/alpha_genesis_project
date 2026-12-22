@@ -1579,6 +1579,7 @@ export default function App() {
       working = execApproveERC20(working, wbtc, 1n * 10n ** 8n).nextState;
       const res = execWrapERC20(working, wbtc, 1n * 10n ** 8n);
       working = res.nextState;
+      working.activeCaller = owner; // leave Travis (Owner) as signer after the demo scenario
       setEvmState(working);
       setLastEvmTx(res.tx);
       setSection('claims');
@@ -1595,6 +1596,7 @@ export default function App() {
       working.activeCaller = testRecipient;
       const res = execUnwrap(working, NATIVE_COIN, 1n * 10n ** 18n);
       working = res.nextState;
+      working.activeCaller = owner; // leave Travis (Owner) as signer after the demo scenario
       setEvmState(working);
       setLastEvmTx(res.tx);
       setSection('claims');
@@ -1610,6 +1612,7 @@ export default function App() {
       working.activeCaller = testDepositor;
       const res = execReceiveNative(working, 1n * 10n ** 18n);
       working = res.nextState;
+      working.activeCaller = owner; // leave Travis (Owner) as signer after the demo scenario
       setEvmState(working);
       setLastEvmTx(res.tx);
       setSection('claims');
@@ -1623,6 +1626,7 @@ export default function App() {
       working.activeCaller = testDepositor;
       const res = execSetSupportedAsset(working, wbtc, true);
       working = res.nextState;
+      working.activeCaller = owner; // leave Travis (Owner) as signer after the demo scenario
       setEvmState(working);
       setLastEvmTx(res.tx);
       setSection('admin');

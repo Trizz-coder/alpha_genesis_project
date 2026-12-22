@@ -249,3 +249,63 @@ button, a, [role="button"], input, select, textarea, label {
     animation: none !important;
   }
 }
+/*
+ * Decisive transparent-glass pass (panels still looked opaque):
+ * 1) !important so no layered utility / variant can win.
+ * 2) Much lower alpha + aurora backdrop lighter, so stacked panels
+ *    (panel over subpanel over backdrop) still let the 5D particles show.
+ * 3) Backdrop blur 20px -> 6px: heavy blur smears tiny particles into a
+ *    uniform dark frost that reads as solid. Light blur keeps them visible.
+ * 4) Covers missed variants (bg-slate-700, /30, /35, dark:.../90, ...).
+ */
+.dark .aurora-canvas {
+  background:
+    radial-gradient(55% 38% at 15% -4%, rgba(56, 189, 248, 0.13) 0%, transparent 70%),
+    radial-gradient(48% 36% at 88% 2%, rgba(99, 102, 241, 0.12) 0%, transparent 72%),
+    radial-gradient(40% 32% at 52% 96%, rgba(16, 185, 129, 0.06) 0%, transparent 75%),
+    rgba(3, 5, 11, 0.35) !important;
+}
+.dark [class~="bg-slate-700"], .dark [class~="bg-slate-800"], .dark [class~="bg-slate-900"],
+.dark [class~="bg-slate-950"], .dark [class~="dark:bg-slate-700"],
+.dark [class~="dark:bg-slate-800"], .dark [class~="dark:bg-slate-900"],
+.dark [class~="dark:bg-slate-950"], .dark [class~="dark:bg-slate-800/90"],
+.dark [class~="dark:bg-slate-900/90"], .dark [class~="bg-slate-950/90"],
+.dark [class*="dark:bg-[#090e1d]"], .dark .glass-panel {
+  background-color: rgba(11, 17, 32, 0.18) !important;
+  background-image: none !important;
+}
+.dark [class~="bg-slate-800/30"], .dark [class~="bg-slate-800/35"],
+.dark [class~="bg-slate-800/40"], .dark [class~="bg-slate-800/50"],
+.dark [class~="bg-slate-800/60"], .dark [class~="bg-slate-800/70"],
+.dark [class~="bg-slate-800/80"], .dark [class~="bg-slate-900/60"],
+.dark [class~="bg-slate-900/70"], .dark [class~="bg-slate-900/75"],
+.dark [class~="bg-slate-900/80"], .dark [class~="bg-slate-950/60"],
+.dark [class~="bg-slate-950/70"], .dark [class~="bg-slate-950/75"],
+.dark [class~="bg-slate-950/80"], .dark [class~="dark:bg-slate-800/40"],
+.dark [class~="dark:bg-slate-800/50"], .dark [class~="dark:bg-slate-800/60"],
+.dark [class~="dark:bg-slate-800/70"], .dark [class~="dark:bg-slate-800/80"],
+.dark [class~="dark:bg-slate-900/40"], .dark [class~="dark:bg-slate-900/50"],
+.dark [class~="dark:bg-slate-900/60"], .dark [class~="dark:bg-slate-900/70"],
+.dark [class~="dark:bg-slate-900/75"], .dark [class~="dark:bg-slate-900/80"],
+.dark [class~="dark:bg-slate-950/40"], .dark [class~="dark:bg-slate-950/50"],
+.dark [class~="dark:bg-slate-950/60"], .dark [class~="dark:bg-slate-950/70"],
+.dark [class~="dark:bg-slate-950/75"], .dark [class~="dark:bg-slate-950/80"],
+.dark [class~="dark:bg-slate-950/90"], .dark .glass-subpanel {
+  background-color: rgba(6, 10, 21, 0.12) !important;
+  background-image: none !important;
+}
+/* Light blur everywhere glass applies so particles stay visible through it */
+.dark [class*="rounded-xl"][class*="bg-slate-"], .dark [class*="rounded-2xl"][class*="bg-slate-"],
+.dark [class*="rounded-3xl"][class*="bg-slate-"], .dark [class*="rounded-lg"][class*="bg-slate-"],
+.dark .glass-panel, .dark .glass-subpanel {
+  backdrop-filter: blur(6px) saturate(1.2) !important;
+  -webkit-backdrop-filter: blur(6px) saturate(1.2) !important;
+}
+/* Modals/dialogs stay readable (still translucent, not solid) */
+.dark [role="dialog"] [class*="dark:bg-[#"],
+.dark [role="dialog"] [class~="dark:bg-slate-800"],
+.dark [role="dialog"] [class~="dark:bg-slate-900"],
+.dark [role="dialog"] [class~="dark:bg-slate-950"],
+.dark [role="dialog"].glass-panel {
+  background-color: rgba(11, 17, 32, 0.82) !important;
+}
