@@ -1592,6 +1592,20 @@ async function startServer() {
       tradingKeysConfigured: alphaSecretKeyConfigured && ownerApiTokenConfigured,
       accountsDatabaseConfigured: accountsDatabaseConfigured(),
       accountsConfigured: accountsConfigured(),
+      // VITE_API_BASE_URL is baked into the browser bundle at build time
+      // and must be empty (same-origin) or a real http(s) URL. A junk
+      // value there broke every browser API call while direct /api
+      // checks passed; the client now ignores invalid values, and this
+      // flag lets Diagnostics/owner spot the bad Render row. Boolean
+      // only — never echo the value.
+      apiBaseUrlEnvValid: (() => {
+        const raw = process.env.VITE_API_BASE_URL?.trim();
+        if (!raw) return true;
+        try {
+          const u = new URL(raw);
+          return u.protocol === 'http:' || u.protocol === 'https:';
+        } catch { return false; }
+      })(),
       si: siKeysStatus(),
       secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     });

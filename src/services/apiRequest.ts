@@ -1,32 +1,61 @@
 // Browser-safe Alpha Genesis publishable key (Render: VITE_ALPHA_PUBLISHABLE_KEY).
 // The matching ALPHA_SECRET_KEY must stay server-side and is never read here.
-export const ALPHA_PUBLISHABLE_KEY =
+const rawPublishableKey =
   typeof import.meta !== 'undefined' && import.meta.env
     ? String(import.meta.env.VITE_ALPHA_PUBLISHABLE_KEY || '').trim()
     : '';
+// Only send header-safe values; a malformed key must never break fetch.
+export const ALPHA_PUBLISHABLE_KEY = /^[\x21-\x7e]{1,256}$/.test(rawPublishableKey)
+  ? rawPublishableKey
+  : '';
 
 export const isAlphaPublishableKeyConfigured = ALPHA_PUBLISHABLE_KEY.length > 0;
+
+let warnedInvalidApiBase = false;
+
+/**
+ * VITE_API_BASE_URL is OPTIONAL and only for a separately hosted
+ * frontend. It must be a real http(s) URL. Anything else (e.g. a key or
+ * hash pasted into that Render row by mistake) used to be glued onto
+ * every API path, producing relative URLs like
+ * "<junk>/api/auth/status" that the SPA fallback answered with 200
+ * HTML — so the account panel, diagnostics, stocks and crypto all
+ * retried "waking up" forever while direct /api/* checks were fine.
+ * Invalid values are now ignored and the app uses same-origin /api.
+ */
+export function validApiBaseUrl(): string {
+  const rawBase =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? String(import.meta.env.VITE_API_BASE_URL || '').trim()
+      : '';
+  if (!rawBase) return '';
+  try {
+    const parsed = new URL(rawBase);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('protocol');
+    if (typeof window !== 'undefined' && parsed.origin === window.location.origin) return '';
+    return rawBase.replace(/\/$/, '');
+  } catch {
+    if (!warnedInvalidApiBase) {
+      warnedInvalidApiBase = true;
+      console.warn(
+        'VITE_API_BASE_URL is set but is not a valid http(s) URL — ignoring it and using same-origin /api. Delete or fix that row in Render Dashboard > alpha-genesis-env.',
+      );
+    }
+    return '';
+  }
+}
 
 export function resolveApiUrl(pathOrUrl: string): string {
   if (/^https?:\/\//i.test(pathOrUrl)) {
     return pathOrUrl;
   }
-  const rawBase =
-    typeof import.meta !== 'undefined' && import.meta.env
-      ? import.meta.env.VITE_API_BASE_URL || ''
-      : '';
-  const baseUrl = String(rawBase).replace(/\/$/, '');
   const normalizedPath = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`;
-  return `${baseUrl}${normalizedPath}`;
+  return `${validApiBaseUrl()}${normalizedPath}`;
 }
 
 export function resolveWsUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const rawBase =
-    typeof import.meta !== 'undefined' && import.meta.env
-      ? import.meta.env.VITE_API_BASE_URL || ''
-      : '';
-  const baseUrl = String(rawBase).trim().replace(/\/$/, '');
+  const baseUrl = validApiBaseUrl();
   if (baseUrl) {
     try {
       const parsed = new URL(baseUrl);
