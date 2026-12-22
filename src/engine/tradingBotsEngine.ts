@@ -154,7 +154,7 @@ export function saveTradingBotsState(state: TradingBotsState): void {
 
 export function checkLiveTradingTripleGate(params: {
   walletConnected: boolean;
-  /** Gate 2: ALPHA_SECRET_KEY + OWNER_API_TOKEN on the server (not GEMINI_API_KEY). */
+  /** Gate 2: ALPHA_SECRET_KEY + OWNER_API_TOKEN on the server (not ALPHA_AI_API_KEY). */
   secretsConfigured: boolean;
   secretsDetail?: string;
   ownerLiveSwitch: boolean;
@@ -178,7 +178,7 @@ export function checkLiveTradingTripleGate(params: {
       detail:
         params.secretsDetail ||
         (params.secretsConfigured
-          ? 'ALPHA_SECRET_KEY and OWNER_API_TOKEN present on the server (GEMINI_API_KEY is AI-only and not required here).'
+          ? 'ALPHA_SECRET_KEY and OWNER_API_TOKEN present on the server (ALPHA_AI_API_KEY is Alpha AI Brain-only and not required here).'
           : 'Locked: ALPHA_SECRET_KEY and/or OWNER_API_TOKEN missing in Render Dashboard > alpha-genesis-env Environment Group.'),
     },
     {

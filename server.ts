@@ -23,7 +23,6 @@ import {
   verifyAllSigningCurves,
   type CryptoCurve,
 } from './src/engine/multichainCrypto.ts';
-import { GoogleGenAI, Type, type FunctionDeclaration } from '@google/genai';
 import type { PriceBar } from './src/engine/tradeInsights.ts';
 import {
   analyzeStockQuant,
@@ -118,6 +117,137 @@ function createServerAdapter(): LedgerAdapter {
 let currentSpreadBps = 25n;
 let rawRouter = new AlphaGenesisIlpRouter(createServerAdapter(), currentSpreadBps, false);
 let hardenedRouter = new AlphaGenesisIlpRouter(createServerAdapter(), currentSpreadBps, true);
+
+
+// ===== Alpha AI Brain (open model via OpenAI-compatible API, e.g. OpenRouter) =====
+// Travis Bartlett / Northwave Automation own the persona, data, tools and
+// guardrails; the model engine underneath is replaceable via env vars:
+//   ALPHA_AI_API_KEY  (server-side only, Render alpha-genesis-env group)
+//   ALPHA_AI_BASE_URL (default https://openrouter.ai/api/v1)
+//   ALPHA_AI_MODEL    (default meta-llama/llama-3.3-70b-instruct)
+const ALPHA_AI_SECRETS_LOCATION = 'Render Dashboard > alpha-genesis-env Environment Group';
+const ALPHA_AI_NOT_CONFIGURED =
+  'Alpha AI Brain key not configured — add ALPHA_AI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.';
+
+export const SEVEN_ALGORITHMS_CONTEXT = [
+  'THE SEVEN ALGORITHMS (Unified Seven-Algo Regime & Netted Intent Workbench + 7-Algo Quant):',
+  '1. Trend Following — EMA(20) vs EMA(50) directional divergence.',
+  '2. Mean Reversion — RSI(14) oversold (<30) / overbought (>70) fade.',
+  '3. Momentum / Relative Strength — 10-bar Rate of Change momentum impulse.',
+  '4. Volatility Breakout — 20-bar Donchian High/Low + 1.25x volume confirmation.',
+  '5. Stat Arb / Pairs Spread — pair spread Z-score convergence (|z| > 2.0).',
+  '6. Market Making / Grid — mid-price reversion with tight 10 bps slippage.',
+  '7. VWAP / TWAP Execution — slice pacing & ATR(14) adaptive slippage guard.',
+  'The engine classifies market regime (TREND, MEAN_REVERT, HIGH_VOL_BREAKOUT, LOW_VOL_RANGE), applies regime multipliers to each algorithm score, nets the seven signals into one order intent (BUY/SELL/HOLD, netScore, targetNotionalUsd, contributingAlgos, rationale), and enforces pre-trade guards (quote age, spread, position/exposure caps, daily drawdown, kill switch). Default mode is PAPER. Explain regime and netted-intent outputs in plain language when asked; never present seven-algo signals as guaranteed profit or licensed financial advice.',
+].join('\n');
+
+export function alphaAiConfig() {
+  return {
+    apiKey: process.env.ALPHA_AI_API_KEY?.trim() || '',
+    baseUrl: (process.env.ALPHA_AI_BASE_URL?.trim() || 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
+    model: process.env.ALPHA_AI_MODEL?.trim() || 'meta-llama/llama-3.3-70b-instruct',
+    transcribeModel: process.env.ALPHA_AI_TRANSCRIBE_MODEL?.trim() || 'openai/whisper-1',
+    ttsModel: process.env.ALPHA_AI_TTS_MODEL?.trim() || 'openai/tts-1',
+  };
+}
+
+export function alphaAiPersona(): string {
+  return [
+    'You are the Alpha AI Brain — the built-in AI of Alpha Genesis, owned and controlled by Travis Bartlett (Owner / RootOwner / EmergencyGuardian) of Northwave Automation.',
+    'You run on an open model chosen by the owner; your persona, app data, tools and guardrails belong to Alpha Genesis.',
+    'STRICT HONESTY & SAFETY RULES:',
+    '1. Live CoinGecko/Coinbase crypto prices, live Yahoo Finance stock quotes, and live BTC/ETH/DOT/SOL/Cosmos RPC checks are real external data, while app balances, vault wraps, stock trades, and paper bot trades are simulated/demo unless a real wallet or exchange is connected. Always separate demo/testnet from live mainnet money.',
+    '2. AGW (Alpha Genesis Wrapped) price is assigned by the app and pegged to ETH; AGW has no real market yet and no verified real reserves are locked yet.',
+    '3. Paper trading and signals do not predict real financial outcomes and are not financial advice. Never claim a FINRA/SEC stockbroker license and never guarantee profit.',
+    '4. Never unlock real-money trading or transfer real funds automatically — trading tools run strictly in Paper Mode and trade guardrails (kill switch, caps, owner switch) always apply.',
+    '5. Be concise, plain-language, accurate, and grounded strictly in the JSON context and tool results supplied by the app. Do not invent numbers, prices, secrets, balances, or diagnostics.',
+    '6. API KEYS & SECRETS: Never invent, generate, ask the user to type, or put API keys into any in-app UI or chat. Secrets are managed externally in Render Dashboard > alpha-genesis-env Environment Group. The Alpha AI Brain key is ALPHA_AI_API_KEY (server-side only).',
+    '',
+    SEVEN_ALGORITHMS_CONTEXT,
+  ].join('\n');
+}
+
+interface AlphaAiMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | null;
+  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+  tool_call_id?: string;
+  name?: string;
+}
+
+interface AlphaAiTool {
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}
+
+class AlphaAiHttpError extends Error {
+  statusCode: number;
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+async function alphaAiChatCompletion(params: {
+  messages: AlphaAiMessage[];
+  tools?: AlphaAiTool[];
+  temperature?: number;
+}): Promise<{ text: string; toolCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>; assistantMessage: AlphaAiMessage; model: string }> {
+  const cfg = alphaAiConfig();
+  if (!cfg.apiKey) throw new AlphaAiHttpError(503, ALPHA_AI_NOT_CONFIGURED);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  try {
+    const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.apiKey}`,
+        'HTTP-Referer': 'https://alpha-genesis-project.onrender.com',
+        'X-Title': 'Alpha Genesis AI Brain',
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: params.messages,
+        ...(params.tools?.length ? { tools: params.tools, tool_choice: 'auto' } : {}),
+        temperature: params.temperature ?? 0.3,
+      }),
+    });
+    const raw = await resp.text();
+    let json: any = null;
+    try { json = JSON.parse(raw); } catch { /* non-JSON */ }
+    if (!resp.ok) {
+      const msg = json?.error?.message || raw.slice(0, 300) || `Alpha AI Brain provider error (HTTP ${resp.status}).`;
+      throw new AlphaAiHttpError(resp.status === 429 || resp.status === 503 || resp.status === 400 || resp.status === 401 || resp.status === 403 ? resp.status : 502, msg);
+    }
+    const choice = json?.choices?.[0]?.message ?? {};
+    const toolCalls = Array.isArray(choice.tool_calls)
+      ? choice.tool_calls.map((tc: any, i: number) => {
+          let args: Record<string, unknown> = {};
+          try { args = JSON.parse(tc?.function?.arguments || '{}'); } catch { args = {}; }
+          return { id: String(tc?.id || `call_${i}`), name: String(tc?.function?.name || ''), args };
+        }).filter((t: any) => t.name)
+      : [];
+    return {
+      text: typeof choice.content === 'string' ? choice.content.trim() : '',
+      toolCalls,
+      assistantMessage: { role: 'assistant', content: choice.content ?? null, ...(choice.tool_calls ? { tool_calls: choice.tool_calls } : {}) },
+      model: typeof json?.model === 'string' ? json.model : cfg.model,
+    };
+  } catch (err) {
+    if (err instanceof AlphaAiHttpError) throw err;
+    throw new AlphaAiHttpError(502, err instanceof Error ? err.message : 'Alpha AI Brain request failed.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseAlphaAiHttpError(err: unknown, fallback: string): { statusCode: number; message: string } {
+  if (err instanceof AlphaAiHttpError) return { statusCode: err.statusCode, message: err.message };
+  return { statusCode: 502, message: err instanceof Error ? err.message : fallback };
+}
+
 
 async function startServer() {
   const app = express();
@@ -1303,30 +1433,34 @@ async function startServer() {
     res.json(result);
   });
 
-  // AI Status & Shared AI Assistant Endpoint (Gemini 4 Hydrogen, server-side only)
+  // Alpha AI Brain status (open model via OpenAI-compatible API, server-side only)
   app.get('/api/ai/status', (_req, res) => {
-    const configured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0);
+    const cfg = alphaAiConfig();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
-      configured,
-      model: 'gemini-4-hydrogen',
-      secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
+      configured: Boolean(cfg.apiKey),
+      provider: 'Alpha AI Brain (open model)',
+      model: cfg.model,
+      baseUrl: cfg.baseUrl,
+      sevenAlgorithms: ['Trend Following','Mean Reversion','Momentum / Relative Strength','Volatility Breakout','Stat Arb / Pairs Spread','Market Making / Grid','VWAP / TWAP Execution'],
+      secretsLocation: ALPHA_AI_SECRETS_LOCATION,
     });
   });
 
   // Server key readiness for Trading Bots Gate 2: configured booleans only,
-  // never values. Gate 2 = ALPHA_SECRET_KEY + OWNER_API_TOKEN; GEMINI_API_KEY
+  // never values. Gate 2 = ALPHA_SECRET_KEY + OWNER_API_TOKEN; ALPHA_AI_API_KEY
   // is AI-only and must not lock trading gates.
   app.get('/api/server/keys-status', (_req, res) => {
     const alphaSecretKeyConfigured = Boolean(process.env.ALPHA_SECRET_KEY?.trim());
     const ownerApiTokenConfigured = Boolean(process.env.OWNER_API_TOKEN?.trim());
-    const geminiApiKeyConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const alphaAiApiKeyConfigured = Boolean(process.env.ALPHA_AI_API_KEY?.trim());
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       checkedAt: new Date().toISOString(),
       alphaSecretKeyConfigured,
       ownerApiTokenConfigured,
-      geminiApiKeyConfigured,
+      alphaAiApiKeyConfigured,
       tradingKeysConfigured: alphaSecretKeyConfigured && ownerApiTokenConfigured,
       secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     });
@@ -1419,12 +1553,8 @@ async function startServer() {
         return;
       }
 
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({
-          ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
-        });
+      if (!alphaAiConfig().apiKey) {
+        res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
 
@@ -1434,31 +1564,15 @@ async function startServer() {
           ? question.trim().slice(0, 1200)
           : `Analyze the current ${safeModule} state and summarize key observations and risks.`;
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-
-      const systemInstruction = [
-        'You are the Alpha Genesis built-in analyst. Follow strict honesty rules:',
-        '1. Live CoinGecko/Coinbase crypto prices and live Yahoo Finance stock quotes are real market data, while app balances, vault wraps, stock trades, and paper bot trades are simulated/demo unless a real wallet or exchange is connected.',
-        '2. AGW (Alpha Genesis Wrapped) price is assigned by the app and pegged to ETH; AGW has no real market yet and no verified real reserves are locked yet.',
-        '3. Paper trading and signals do not predict real financial outcomes and are not financial advice.',
-        '4. Be concise, plain-language, accurate, and grounded strictly in the JSON context supplied by the app. Do not invent numbers.',
-      ].join('\n');
-
       const prompt = `Module: ${safeModule}\nUser question: ${safeQuestion}\n\nLive App Context JSON:\n${serializedContext}`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction,
-          temperature: 0.25,
-        },
+      const completion = await alphaAiChatCompletion({
+        temperature: 0.25,
+        messages: [
+          { role: 'system', content: alphaAiPersona() },
+          { role: 'user', content: prompt },
+        ],
       });
-
-      const text = response.text?.trim();
+      const text = completion.text;
       if (!text) {
         res.status(502).json({
           ok: false,
@@ -1469,37 +1583,16 @@ async function startServer() {
 
       res.json({
         ok: true,
-        model: 'gemini-4-hydrogen',
+        model: completion.model,
+        provider: 'Alpha AI Brain (open model)',
         module: safeModule,
         text,
         generatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      const rawMessage = err instanceof Error ? err.message : 'AI analysis request failed.';
-      let cleanMessage = rawMessage;
-      let statusCode = 502;
-      try {
-        const parsed = JSON.parse(rawMessage) as {
-          error?: { code?: number; message?: string; status?: string };
-        };
-        if (parsed?.error?.message) {
-          cleanMessage = parsed.error.message;
-          if (parsed.error.code === 429 || parsed.error.status === 'RESOURCE_EXHAUSTED') {
-            statusCode = 429;
-          } else if (parsed.error.code === 503 || parsed.error.status === 'UNAVAILABLE') {
-            statusCode = 503;
-          } else if (parsed.error.code === 400 || parsed.error.status === 'INVALID_ARGUMENT') {
-            statusCode = 400;
-          }
-        }
-      } catch {
-        // Not serialized JSON; keep rawMessage
-      }
+      const { statusCode, message } = parseAlphaAiHttpError(err, 'AI analysis request failed.');
       if (!res.headersSent) {
-        res.status(statusCode).type('application/json').json({
-          ok: false,
-          error: cleanMessage,
-        });
+        res.status(statusCode).type('application/json').json({ ok: false, error: message });
       }
     }
   });
@@ -1522,26 +1615,6 @@ async function startServer() {
 
   app.use('/api/ai/analyze', aiAnalyzeRouter);
 
-  function parseGeminiHttpError(err: unknown, fallback: string): { statusCode: number; message: string } {
-    const rawMessage = err instanceof Error ? err.message : fallback;
-    let message = rawMessage;
-    let statusCode = 502;
-    try {
-      const parsed = JSON.parse(rawMessage) as {
-        error?: { code?: number; message?: string; status?: string };
-      };
-      if (parsed?.error?.message) {
-        message = parsed.error.message;
-        if (parsed.error.code === 429 || parsed.error.status === 'RESOURCE_EXHAUSTED') statusCode = 429;
-        else if (parsed.error.code === 503 || parsed.error.status === 'UNAVAILABLE') statusCode = 503;
-        else if (parsed.error.code === 400 || parsed.error.status === 'INVALID_ARGUMENT') statusCode = 400;
-        else if (parsed.error.code === 403 || parsed.error.status === 'PERMISSION_DENIED') statusCode = 403;
-      }
-    } catch {
-      // plain string error
-    }
-    return { statusCode, message };
-  }
 
   async function withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
     const delays = [600, 1400];
@@ -1551,7 +1624,7 @@ async function startServer() {
         return await fn();
       } catch (err) {
         lastErr = err;
-        const { statusCode } = parseGeminiHttpError(err, '');
+        const { statusCode } = parseAlphaAiHttpError(err, '');
         if ((statusCode === 503 || statusCode === 429) && attempt < delays.length) {
           await new Promise((r) => setTimeout(r, delays[attempt]));
           continue;
@@ -1566,12 +1639,8 @@ async function startServer() {
   const aiChatRouter = express.Router();
   aiChatRouter.post('/', async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({
-          ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
-        });
+      if (!alphaAiConfig().apiKey) {
+        res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
 
@@ -1599,9 +1668,9 @@ async function startServer() {
             typeof (item as { text?: unknown }).text === 'string' &&
             (item as { text: string }).text.trim().length > 0
         )
-        .map((item) => ({
-          role: item.role,
-          parts: [{ text: item.text.trim().slice(0, 6000) }],
+        .map((item): AlphaAiMessage => ({
+          role: item.role === 'model' ? 'assistant' : 'user',
+          content: item.text.trim().slice(0, 6000),
         }));
 
       let serializedContext = '{}';
@@ -1612,195 +1681,178 @@ async function startServer() {
         return;
       }
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-
-      const APP_BRAIN_TOOLS: FunctionDeclaration[] = [
-        {
+      const APP_BRAIN_TOOLS: AlphaAiTool[] = [
+        { type: 'function', function: {
           name: 'run_full_system_repair',
           description:
             'Run full self-healing diagnostics and fix issues across the app: clears stale backend market/stock/news caches, refreshes live feeds, runs App Doctor code & ticket sync repairs, and optionally checks TypeScript types for bugs.',
           parameters: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
               runTypeCheck: {
-                type: Type.BOOLEAN,
+                type: 'boolean',
                 description: 'True to also run tsc --noEmit on the codebase to detect any compile/type bugs.',
               },
               clearResolvedErrors: {
-                type: Type.BOOLEAN,
+                type: 'boolean',
                 description: 'True to clear resolved error log entries after checking health.',
               },
             },
           },
-        },
-        {
+        } },
+        { type: 'function', function: {
           name: 'refresh_live_feeds',
           description:
             'Force-refresh live cryptocurrency prices (CoinGecko), live stock quotes (Yahoo Finance), and/or the 7-algorithm stock quant scanner.',
           parameters: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
               target: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'Which feed to refresh: "all", "crypto", or "stocks".',
               },
             },
             required: ['target'],
           },
-        },
-        {
+        } },
+        { type: 'function', function: {
           name: 'navigate_to_screen',
           description: 'Switch the user interface to a specific screen or runtime layer in the app.',
           parameters: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
               screen: {
-                type: Type.STRING,
+                type: 'string',
                 description:
                   'Target screen ID: "website", "wallet", "cash_out_invest", "interledger_zone", "bots", "stocks", "agw_wrap", "ops_doctor", "diagnostics", "crypto", "substrate", "ilp", or "evm".',
               },
             },
             required: ['screen'],
           },
-        },
-        {
+        } },
+        { type: 'function', function: {
           name: 'fix_app_state_issue',
           description:
             'Fix a specific frontend state or feed issue, or bootstrap runtime defaults: clear error log, resync order ticket limit price, enable/disable WebSocket stream, clear resolved doctor alerts, repair corrupted localStorage, bootstrap runtime settings, or reset demo simulation state.',
           parameters: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
               issueType: {
-                type: Type.STRING,
+                type: 'string',
                 description:
                   'Repair type: "bootstrap_runtime", "clear_error_log", "resync_ticket_price", "toggle_live_stream", "clear_resolved_doctor", "repair_corrupted_storage", "reset_paper_stocks", or "reset_demo_crypto".',
               },
               enableStream: {
-                type: Type.BOOLEAN,
+                type: 'boolean',
                 description: 'Optional explicit on/off state when issueType is "toggle_live_stream".',
               },
             },
             required: ['issueType'],
           },
-        },
-        {
+        } },
+        { type: 'function', function: {
           name: 'manage_bot_or_paper_trade',
           description:
-            'Safely manage Paper Mode bots or Paper stock trading (never touches real money or live locks): toggle signal bots, run 1 algorithmic 7-factor stock paper rebalance cycle, or execute a simulated paper stock BUY/SELL.',
+            'Safely manage Paper Mode bots or Paper stock trading (never touches real money or live locks): toggle signal bots, run 1 Unified Seven-Algo (Trend Following, Mean Reversion, Momentum/RS, Volatility Breakout, Stat Arb/Pairs, Market Making/Grid, VWAP/TWAP) paper rebalance cycle, or execute a simulated paper stock BUY/SELL.',
           parameters: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
               action: {
-                type: Type.STRING,
+                type: 'string',
                 description:
                   'Action: "toggle_signal_bot", "enable_all_paper_bots", "disable_all_paper_bots", "run_paper_stock_algo_cycle", or "paper_stock_order".',
               },
               symbol: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'Equity ticker (e.g. AAPL, MSFT, NVDA, GOOGL, AMZN, TSLA, META) when action is "paper_stock_order".',
               },
               side: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'Order side "BUY" or "SELL" when action is "paper_stock_order".',
               },
               shares: {
-                type: Type.NUMBER,
+                type: 'number',
                 description: 'Positive share count when action is "paper_stock_order".',
               },
               botName: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'Optional signal bot name or id when toggling a specific bot.',
               },
               riskProfile: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'Optional risk profile ("conservative", "moderate", "aggressive") for "run_paper_stock_algo_cycle".',
               },
             },
             required: ['action'],
           },
-        },
-        {
+        } },
+        { type: 'function', function: {
           name: 'inspect_diagnostics',
           description:
             'Inspect live backend route health, API keys/secrets configuration status, codebase duplicates, and error logs.',
           parameters: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
               includeTypeCheck: {
-                type: Type.BOOLEAN,
+                type: 'boolean',
                 description: 'True to run TypeScript compiler check during diagnostics.',
               },
             },
           },
-        },
-        {
+        } },
+        { type: 'function', function: {
           name: 'verify_reserves_and_settlement',
           description:
             'Verify EVM Vault ETH backing (both on-chain Ethereum RPC balance/contract check if configured AND EVM wrapper reserve/claim invariants), verify On-Chain PoR BTC (mempool.space/blockstream UTXO check + Substrate FRAME reserve invariant), verify and repair all 6 Settlement Layers (Substrate, EVM, ILP, BTC, SOL, IBC), and run a cryptographic round-trip check across all 3 Signing Curves (sr25519, ed25519, secp256k1).',
           parameters: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
               fixIssues: {
-                type: Type.BOOLEAN,
+                type: 'boolean',
                 description:
                   'True to automatically repair any untracked EVM ETH, paused settlement layer, disabled NATIVE_COIN, missing ILP peer/route, or Substrate reserve/pause discrepancy.',
               },
               btcAddress: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'Optional Bitcoin mainnet address to verify live UTXO PoR reserves against.',
               },
               ethAddress: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'Optional Ethereum EVM vault/contract/custody address to verify live ETH backing against.',
               },
             },
           },
-        },
+        } },
       ];
 
       const systemInstruction = [
-        'You are the Alpha Genesis Built-In AI Brain — an intelligent conversational partner AND autonomous app operator embedded directly inside the application.',
+        alphaAiPersona(),
+        '',
         'WHAT YOU CAN DO:',
         '- Understand everything the user says, remember earlier turns, and converse naturally.',
-        '- Actually FIX issues, diagnose bugs, refresh live feeds, run health/TypeScript audits, switch screens, bootstrap runtime settings, resync out-of-sync tickets, repair corrupted storage, verify EVM Vault ETH backing & On-Chain PoR BTC, repair all 6 settlement layers (Substrate, EVM, ILP, BTC, SOL, IBC), verify/fix all 3 signing curves (sr25519, ed25519, secp256k1), and run Paper Mode bots or paper stock trades by calling the provided function tools.',
+        '- Actually FIX issues, diagnose bugs, refresh live feeds, run health/TypeScript audits, switch screens, bootstrap runtime settings, resync out-of-sync tickets, repair corrupted storage, verify EVM Vault ETH backing & On-Chain PoR BTC, repair all 6 settlement layers (Substrate, EVM, ILP, BTC, SOL, IBC), verify/fix all 3 signing curves (sr25519, ed25519, secp256k1), explain the Unified Seven-Algo regime/netted-intent outputs, and run Paper Mode bots or paper stock trades by calling the provided function tools.',
         '- Whenever the user says things like "verify EVM vault ETH backing", "check on-chain PoR BTC", "fix settlement layers", "fix signing curves", "fix any bugs", "check API keys", "get everything running", "open stocks", "refresh prices", or "clear errors", proactively invoke the matching tool(s)!',
-        'STRICT HONESTY & SAFETY RULES:',
-        '1. Live CoinGecko/Coinbase crypto prices, live Yahoo Finance stock quotes, and live BTC/ETH/DOT/SOL/Cosmos RPC checks are real external data, while sandbox EVM/Substrate/AGW vault balances and paper trades are simulated unless a real funded custody address or deployed mainnet contract holds verified on-chain funds.',
-        '2. Never claim to hold a FINRA/SEC stockbroker license, never claim unverified sandbox reserves are real backing, and never guarantee "nothing but profit".',
-        '3. Never unlock real-money trading or transfer real funds automatically — trading tools run strictly in Paper Mode.',
-        '4. Never invent prices, compiler statuses, secrets, on-chain balances, or diagnostics — report strictly what the tools and live context return.',
-        '5. API KEYS & SECRETS: Never invent, generate, ask the user to type, or put API keys into any in-app UI or chat. Always inspect real backend readiness via `inspect_diagnostics` or `run_full_system_repair`: explain clearly which built-in systems (AI Brain, Voice Mic/TTS, CoinGecko Crypto, Yahoo Finance Stocks & 7-Algo Quant, Paper Trading, Wallets, ILP/EVM/Substrate) ALREADY run live with zero extra keys, and list which optional secrets (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_WITHDRAW_KEY_NAME`, `BANXA_SUBDOMAIN`, `MERCURYO_WIDGET_ID`, `ALPHA_ZONE_MNEMONIC`, `ALPHA_ZONE_RPC_URL`, `ALPHA_ZONE_COUNTERPARTY_ADDRESS`) are managed externally in Render Dashboard > alpha-genesis-env Environment Group.',
+        '- Always inspect real backend readiness via `inspect_diagnostics` or `run_full_system_repair` before claiming a system is live or a key is missing. Optional secrets (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_WITHDRAW_KEY_NAME`, `BANXA_SUBDOMAIN`, `MERCURYO_WIDGET_ID`, `ALPHA_ZONE_MNEMONIC`, `ALPHA_ZONE_RPC_URL`, `ALPHA_ZONE_COUNTERPARTY_ADDRESS`) are managed externally in Render Dashboard > alpha-genesis-env Environment Group.',
         '',
         `ACTIVE SCREEN: ${safeModule}`,
         `LIVE APP BRAIN CONTEXT:\n${serializedContext}`,
       ].join('\n');
 
-      const chat = ai.chats.create({
-        model: 'gemini-4-hydrogen',
-        history: sdkHistory,
-        config: {
-          systemInstruction,
-          tools: [{ functionDeclarations: APP_BRAIN_TOOLS }],
-        },
-      });
-
-      const response = await withTransientRetry(() => chat.sendMessage({ message: cleanMessage }));
+      const brainMessages: AlphaAiMessage[] = [
+        { role: 'system', content: systemInstruction },
+        ...sdkHistory,
+        { role: 'user', content: cleanMessage },
+      ];
+      const response = await withTransientRetry(() =>
+        alphaAiChatCompletion({ messages: brainMessages, tools: APP_BRAIN_TOOLS })
+      );
       const plannedActions: BrainPlannedAction[] = [];
       const serverReceipts: Array<{ name: string; ok: boolean; summary: string; details?: string[] }> = [];
-      let finalText = response.text?.trim() || '';
+      let finalText = response.text || '';
 
-      const fnCalls = response.functionCalls;
-      if (Array.isArray(fnCalls) && fnCalls.length > 0) {
-        const functionResponses: Array<{
-          functionResponse: {
-            id?: string;
-            name?: string;
-            response: Record<string, unknown>;
-          };
-        }> = [];
+      const fnCalls = response.toolCalls;
+      if (fnCalls.length > 0) {
+        const functionResponses: AlphaAiMessage[] = [];
 
         for (const fc of fnCalls) {
           const name = fc.name as BrainActionName;
@@ -1866,15 +1918,19 @@ async function startServer() {
           }
 
           functionResponses.push({
-            functionResponse: {
-              id: fc.id,
-              name: fc.name,
-              response: toolResultPayload,
-            },
+            role: 'tool',
+            tool_call_id: fc.id,
+            name: fc.name,
+            content: JSON.stringify(toolResultPayload).slice(0, 24000),
           });
         }
 
-        const followUp = await withTransientRetry(() => chat.sendMessage({ message: functionResponses }));
+        const followUp = await withTransientRetry(() =>
+          alphaAiChatCompletion({
+            messages: [...brainMessages, response.assistantMessage, ...functionResponses],
+            tools: APP_BRAIN_TOOLS,
+          })
+        );
         const followText = followUp.text?.trim();
         if (followText) {
           finalText = followText;
@@ -1892,7 +1948,8 @@ async function startServer() {
 
       res.json({
         ok: true,
-        model: 'gemini-4-hydrogen',
+        model: response.model,
+        provider: 'Alpha AI Brain (open model)',
         module: safeModule,
         text: finalText,
         actions: plannedActions,
@@ -1900,7 +1957,7 @@ async function startServer() {
         generatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      const { statusCode, message } = parseGeminiHttpError(err, 'AI conversation request failed.');
+      const { statusCode, message } = parseAlphaAiHttpError(err, 'AI conversation request failed.');
       if (!res.headersSent) {
         res.status(statusCode).type('application/json').json({ ok: false, error: message });
       }
@@ -1925,151 +1982,87 @@ async function startServer() {
 
   app.use('/api/ai/chat', aiChatRouter);
 
-  // Voice-to-Text Transcription using Gemini 3.5 Transcribe
+  // Voice-to-Text Transcription via Alpha AI Brain provider (OpenAI-compatible)
   app.post('/api/ai/transcribe', async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({
-          ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
-        });
+      const cfg = alphaAiConfig();
+      if (!cfg.apiKey) {
+        res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
-
       const body = (req.body || {}) as { audioBase64?: unknown; mimeType?: unknown };
       const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
       if (!audioBase64 || audioBase64.length > 6_000_000) {
         res.status(400).json({ ok: false, error: 'Missing or oversized audio recording payload.' });
         return;
       }
-
       const rawMime = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim().toLowerCase() : 'audio/webm';
       const allowedMime = rawMime.startsWith('audio/') ? rawMime : 'audio/webm';
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      const ext = allowedMime.includes('mp4') ? 'mp4' : allowedMime.includes('mpeg') ? 'mp3' : allowedMime.includes('wav') ? 'wav' : 'webm';
+      const form = new FormData();
+      form.append('model', cfg.transcribeModel);
+      form.append('file', new Blob([Buffer.from(audioBase64, 'base64')], { type: allowedMime }), `recording.${ext}`);
+      const resp = await fetch(`${cfg.baseUrl}/audio/transcriptions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.apiKey}` },
+        body: form,
       });
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-transcribe',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: allowedMime,
-                data: audioBase64,
-              },
-            },
-            {
-              text: 'Transcribe the spoken words accurately as natural plain text with punctuation. Output only the transcript.',
-            },
-          ],
-        },
-      });
-
-      const transcript = response.text?.trim() || '';
+      const raw = await resp.text();
+      let json: any = null;
+      try { json = JSON.parse(raw); } catch { /* plain text */ }
+      if (!resp.ok) {
+        throw new AlphaAiHttpError(resp.status === 429 || resp.status === 503 ? resp.status : 502,
+          json?.error?.message || 'Voice transcription is not available on the configured Alpha AI provider/model (set ALPHA_AI_TRANSCRIBE_MODEL in Render Dashboard > alpha-genesis-env Environment Group).');
+      }
+      const transcript = typeof json?.text === 'string' ? json.text.trim() : raw.trim();
       if (!transcript) {
-        res.status(422).json({
-          ok: false,
-          error: 'No speech was detected in the recording. Please try speaking closer to your microphone.',
-        });
+        res.status(422).json({ ok: false, error: 'No speech was detected in the recording. Please try speaking closer to your microphone.' });
         return;
       }
-
-      res.json({
-        ok: true,
-        model: 'gemini-3.5-transcribe',
-        transcript,
-      });
+      res.json({ ok: true, model: cfg.transcribeModel, provider: 'Alpha AI Brain (open model)', transcript });
     } catch (err) {
-      const { statusCode, message } = parseGeminiHttpError(err, 'Voice transcription failed.');
-      if (!res.headersSent) {
-        res.status(statusCode).type('application/json').json({ ok: false, error: message });
-      }
+      const { statusCode, message } = parseAlphaAiHttpError(err, 'Voice transcription failed.');
+      if (!res.headersSent) res.status(statusCode).type('application/json').json({ ok: false, error: message });
     }
   });
 
-  // Natural Text-to-Speech Voice Reply using Gemini 3.8 Flash Lite TTS
+  // Text-to-Speech Voice Reply via Alpha AI Brain provider (OpenAI-compatible)
   app.post('/api/ai/speak', async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({
-          ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
-        });
+      const cfg = alphaAiConfig();
+      if (!cfg.apiKey) {
+        res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
-
       const body = (req.body || {}) as { text?: unknown; voiceName?: unknown };
       const rawText = typeof body.text === 'string' ? body.text : '';
-      const cleanText = rawText
-        .replace(/[`*_#>-]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 1800);
-
+      const cleanText = rawText.replace(/[`*_#>-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1800);
       if (!cleanText) {
         res.status(400).json({ ok: false, error: 'Missing text to speak aloud.' });
         return;
       }
-
-      const allowedVoices = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'] as const;
-      const safeVoice =
-        typeof body.voiceName === 'string' && (allowedVoices as readonly string[]).includes(body.voiceName)
-          ? (body.voiceName as (typeof allowedVoices)[number])
-          : 'Kore';
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      const voiceMap: Record<string, string> = { Kore: 'alloy', Puck: 'echo', Charon: 'onyx', Fenrir: 'fable', Zephyr: 'nova' };
+      const safeVoice = typeof body.voiceName === 'string' && voiceMap[body.voiceName] ? body.voiceName : 'Kore';
+      const resp = await fetch(`${cfg.baseUrl}/audio/speech`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+        body: JSON.stringify({ model: cfg.ttsModel, voice: voiceMap[safeVoice], input: cleanText, response_format: 'mp3' }),
       });
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: cleanText,
-                speechMetadata: {
-                  style: 'Warm, clear, intelligent conversational assistant',
-                },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: safeVoice },
-            },
-          },
-        },
-      });
-
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!base64Audio) {
+      if (!resp.ok) {
+        const raw = await resp.text();
+        let msg = 'Speech synthesis is not available on the configured Alpha AI provider/model (set ALPHA_AI_TTS_MODEL in Render Dashboard > alpha-genesis-env Environment Group).';
+        try { msg = JSON.parse(raw)?.error?.message || msg; } catch { /* keep */ }
+        throw new AlphaAiHttpError(resp.status === 429 || resp.status === 503 ? resp.status : 502, msg);
+      }
+      const audioBase64 = Buffer.from(await resp.arrayBuffer()).toString('base64');
+      if (!audioBase64) {
         res.status(502).json({ ok: false, error: 'TTS model returned no audio output.' });
         return;
       }
-
-      res.json({
-        ok: true,
-        model: 'gemini-3.8-flash-lite-tts',
-        voiceName: safeVoice,
-        mimeType: 'audio/wav',
-        audioBase64: base64Audio,
-      });
+      res.json({ ok: true, model: cfg.ttsModel, provider: 'Alpha AI Brain (open model)', voiceName: safeVoice, mimeType: 'audio/mpeg', audioBase64 });
     } catch (err) {
-      const { statusCode, message } = parseGeminiHttpError(err, 'Speech synthesis failed.');
-      if (!res.headersSent) {
-        res.status(statusCode).type('application/json').json({ ok: false, error: message });
-      }
+      const { statusCode, message } = parseAlphaAiHttpError(err, 'Speech synthesis failed.');
+      if (!res.headersSent) res.status(statusCode).type('application/json').json({ ok: false, error: message });
     }
   });
 
@@ -2584,12 +2577,8 @@ async function startServer() {
 
   app.post('/api/stocks/ai-advisor', async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({
-          ok: false,
-          error: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.',
-        });
+      if (!alphaAiConfig().apiKey) {
+        res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
 
@@ -2627,9 +2616,9 @@ async function startServer() {
             typeof (item as { text?: unknown }).text === 'string' &&
             (item as { text: string }).text.trim().length > 0
         )
-        .map((item) => ({
-          role: item.role,
-          parts: [{ text: item.text.trim().slice(0, 5000) }],
+        .map((item): AlphaAiMessage => ({
+          role: item.role === 'model' ? 'assistant' : 'user',
+          content: item.text.trim().slice(0, 5000),
         }));
 
       const boundedAnalyses = Array.isArray(body.analyses) ? body.analyses.slice(0, 10) : [];
@@ -2653,36 +2642,30 @@ async function startServer() {
         return;
       }
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-
       const systemInstruction = [
-        'You are the Alpha Genesis Quantitative Equity Research Strategist having a live conversation with the user.',
-        'CONVERSATIONAL BEHAVIOR:',
-        '- Listen carefully to what the user asks, remember earlier messages in the conversation thread, and give clear, natural back-and-forth answers rather than generic boilerplate.',
-        'STRICT COMPLIANCE & HONESTY RULES:',
-        '1. Explicitly acknowledge when relevant that you are an AI quantitative research & paper-trading copilot — you are NOT a FINRA/SEC-licensed stockbroker and cannot execute real-money stock orders.',
-        '2. NEVER guarantee "nothing but profit" or risk-free returns. Always present downside risk, bear cases, maximum drawdown exposure, and stop-loss invalidation levels.',
-        '3. Ground every price, composite score, RSI, MACD, Sharpe ratio, ATR stop-loss, take-profit target, and 3M walk-forward backtest stat strictly in the live Yahoo Finance telemetry supplied below. Never fabricate prices or metrics.',
-        '4. Emphasize clearly that 3-month walk-forward backtests reflect historical prices only and do not predict future returns.',
+        alphaAiPersona(),
+        '',
+        'ROLE: Alpha Genesis Quantitative Equity Research Strategist, in live conversation with the user.',
+        '- Listen carefully, remember earlier messages, give clear natural back-and-forth answers.',
+        '- You are an AI quantitative research & paper-trading copilot — NOT a FINRA/SEC-licensed stockbroker; you cannot execute real-money stock orders.',
+        '- NEVER guarantee profit or risk-free returns. Always present downside risk, bear cases, maximum drawdown, and stop-loss invalidation.',
+        '- Ground every price, composite score, RSI, MACD, Sharpe, ATR stop-loss, take-profit and 3M walk-forward stat strictly in the live Yahoo Finance telemetry below. Never fabricate.',
+        '- 3-month walk-forward backtests reflect historical prices only and do not predict future returns.',
+        '- The quant telemetry comes from the Seven Algorithms: Trend Following, Mean Reversion, Momentum/Relative Strength, Volatility Breakout, Stat Arb/Pairs Spread, Market Making/Grid, VWAP/TWAP Execution, regime-weighted into netted intent. Explain which algorithms drive a signal when the data shows it.',
         '',
         `FOCUS EQUITY: ${safeSymbol} · RISK PROFILE: ${safeRisk}`,
         `LIVE YAHOO FINANCE 7-ALGO QUANT TELEMETRY & PAPER PORTFOLIO:\n${serializedQuant}`,
       ].join('\n');
 
-      const chat = ai.chats.create({
-        model: 'gemini-4-hydrogen',
-        history: sdkHistory,
-        config: {
-          systemInstruction,
-        },
+      const response = await alphaAiChatCompletion({
+        messages: [
+          { role: 'system', content: systemInstruction },
+          ...sdkHistory,
+          { role: 'user', content: safeQuestion },
+        ],
       });
 
-      const response = await chat.sendMessage({ message: safeQuestion });
-
-      const text = response.text?.trim();
+      const text = response.text;
       if (!text) {
         res.status(502).json({
           ok: false,
@@ -2693,39 +2676,16 @@ async function startServer() {
 
       res.json({
         ok: true,
-        model: 'gemini-4-hydrogen',
+        model: response.model,
+        provider: 'Alpha AI Brain (open model)',
         focusSymbol: safeSymbol,
         riskProfile: safeRisk,
         text,
         generatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      const rawMessage = err instanceof Error ? err.message : 'Stock AI strategist request failed.';
-      let cleanMessage = rawMessage;
-      let statusCode = 502;
-      try {
-        const parsed = JSON.parse(rawMessage) as {
-          error?: { code?: number; message?: string; status?: string };
-        };
-        if (parsed?.error?.message) {
-          cleanMessage = parsed.error.message;
-          if (parsed.error.code === 429 || parsed.error.status === 'RESOURCE_EXHAUSTED') {
-            statusCode = 429;
-          } else if (parsed.error.code === 503 || parsed.error.status === 'UNAVAILABLE') {
-            statusCode = 503;
-          } else if (parsed.error.code === 400 || parsed.error.status === 'INVALID_ARGUMENT') {
-            statusCode = 400;
-          }
-        }
-      } catch {
-        // Not serialized JSON
-      }
-      if (!res.headersSent) {
-        res.status(statusCode).type('application/json').json({
-          ok: false,
-          error: cleanMessage,
-        });
-      }
+      const { statusCode, message } = parseAlphaAiHttpError(err, 'Stock AI strategist request failed.');
+      if (!res.headersSent) res.status(statusCode).type('application/json').json({ ok: false, error: message });
     }
   });
 
@@ -3010,7 +2970,7 @@ async function startServer() {
   }
 
   function getIntegrationCapabilities() {
-    const geminiBrainReady = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const alphaAiBrainReady = Boolean(process.env.ALPHA_AI_API_KEY?.trim());
     const alphaPublishableKeyConfigured = Boolean(process.env.VITE_ALPHA_PUBLISHABLE_KEY?.trim());
     const alphaSecretKeyConfigured = Boolean(process.env.ALPHA_SECRET_KEY?.trim());
     const ownerApiTokenConfigured = Boolean(process.env.OWNER_API_TOKEN?.trim());
@@ -3022,7 +2982,7 @@ async function startServer() {
     const alphaZoneHop = loadServerZoneHopConfig();
 
     const optionalPartnerSecretsNeeded: string[] = [];
-    if (!geminiBrainReady) optionalPartnerSecretsNeeded.push('GEMINI_API_KEY');
+    if (!alphaAiBrainReady) optionalPartnerSecretsNeeded.push('ALPHA_AI_API_KEY');
     if (!alphaPublishableKeyConfigured) optionalPartnerSecretsNeeded.push('VITE_ALPHA_PUBLISHABLE_KEY');
     if (!alphaSecretKeyConfigured) optionalPartnerSecretsNeeded.push('ALPHA_SECRET_KEY');
     if (!ownerApiTokenConfigured) optionalPartnerSecretsNeeded.push('OWNER_API_TOKEN');
@@ -3034,7 +2994,8 @@ async function startServer() {
     if (!alphaZoneHop.counterpartyAddress) optionalPartnerSecretsNeeded.push('ALPHA_ZONE_COUNTERPARTY_ADDRESS');
 
     return {
-      geminiBrainReady,
+      alphaAiBrainReady,
+      alphaAiModel: alphaAiConfig().model,
       alphaPublishableKeyConfigured,
       alphaSecretKeyConfigured,
       ownerApiTokenConfigured,
@@ -3175,10 +3136,10 @@ async function startServer() {
     }
 
     const capabilities = getIntegrationCapabilities();
-    if (!capabilities.geminiBrainReady) {
-      details.push('Warning: GEMINI_API_KEY is not configured in Render Dashboard > alpha-genesis-env Environment Group.');
+    if (!capabilities.alphaAiBrainReady) {
+      details.push('Warning: ALPHA_AI_API_KEY is not configured in Render Dashboard > alpha-genesis-env Environment Group. Alpha AI Brain is offline until Travis adds it; paper/rules systems keep running.');
     } else {
-      details.push('Gemini AI Brain + Voice Transcription + TTS: Configured and operational.');
+      details.push(`Alpha AI Brain (open model ${alphaAiConfig().model}) + Voice Transcription + TTS: Configured.`);
     }
     details.push(
       capabilities.krakenKeysReady
@@ -3192,13 +3153,13 @@ async function startServer() {
     );
 
     return {
-      ok: typeCheckOk && audit.cleanArchitecture && capabilities.geminiBrainReady && curveCheck.allVerified,
+      ok: typeCheckOk && audit.cleanArchitecture && capabilities.alphaAiBrainReady && curveCheck.allVerified,
       checkedAt: new Date().toISOString(),
       marketSource: snap.source,
       stocksFeedLive: stocksProbe.ok,
       cleanArchitecture: audit.cleanArchitecture,
       typeCheckOk,
-      geminiConfigured: capabilities.geminiBrainReady,
+      alphaAiConfigured: capabilities.alphaAiBrainReady,
       curvesVerified: curveCheck.allVerified,
       settlementLiveCount: liveSettlementCount,
       settlementTotalCount: settlementTips.tips.length,

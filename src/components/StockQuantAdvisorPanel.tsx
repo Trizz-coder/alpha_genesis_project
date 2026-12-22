@@ -327,7 +327,7 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
     });
   };
 
-  const askGeminiStrategist = async (customQuestion?: string) => {
+  const askAlphaAiStrategist = async (customQuestion?: string) => {
     if (syncedAnalyses.length === 0 || loadingAi) return;
     const focusSym = activeFocus?.symbol || selectedSymbol;
     const promptText =
@@ -454,7 +454,7 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
             setAiError(json.error || 'Could not transcribe voice input.');
             return;
           }
-          await askGeminiStrategist(json.transcript);
+          await askAlphaAiStrategist(json.transcript);
         } catch (err) {
           setAiError(err instanceof Error ? err.message : 'Voice transcription failed.');
         } finally {
@@ -511,7 +511,7 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
             </h2>
           </div>
           <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            Live 3-month Yahoo Finance OHLCV analytics (EMA/SMA Trend, MACD Slope, Wilder RSI-14, ROC Momentum, Bollinger %B, 3M Sharpe/Drawdown, ATR Volatility Sizing) + Gemini 4 Hydrogen research.
+            Live 3-month Yahoo Finance OHLCV analytics (EMA/SMA Trend, MACD Slope, Wilder RSI-14, ROC Momentum, Bollinger %B, 3M Sharpe/Drawdown, ATR Volatility Sizing) + Alpha AI Brain (open model) research across the Seven Algorithms.
           </p>
         </div>
 
@@ -913,13 +913,13 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
         </div>
       </div>
 
-      {/* Bottom: Conversational Gemini 4 Hydrogen Quant Strategist */}
+      {/* Bottom: Conversational Alpha AI Brain Quant Strategist */}
       <div className="rounded-xl border border-slate-200/80 bg-white/60 p-4 space-y-3 dark:border-slate-800 dark:bg-slate-950/40">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400" />
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Talk With Gemini 4 Hydrogen Quant Strategist
+              Talk With Alpha AI Brain Quant Strategist
             </h3>
           </div>
           <div className="flex items-center gap-2">
@@ -949,7 +949,7 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
               key={preset}
               type="button"
               disabled={loadingAi || isTranscribing || syncedAnalyses.length === 0}
-              onClick={() => void askGeminiStrategist(preset)}
+              onClick={() => void askAlphaAiStrategist(preset)}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               {preset}
@@ -998,7 +998,7 @@ export const StockQuantAdvisorPanel: React.FC<StockQuantAdvisorPanelProps> = ({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void askGeminiStrategist();
+            void askAlphaAiStrategist();
           }}
           className="flex flex-col sm:flex-row gap-2"
         >

@@ -1939,6 +1939,21 @@ export default function App() {
     })),
     botsEnabled: botsState.signalBots.filter((b) => b.enabled).map((b) => b.name),
     arbitrageEnabled: botsState.arbitrageBot.enabled,
+    sevenAlgorithms: {
+      workbench: 'Unified Seven-Algo Regime & Netted Intent Workbench (Trading Bots & Arb screen)',
+      algorithms: [
+        'Trend Following (EMA20 vs EMA50)',
+        'Mean Reversion (RSI14 fade)',
+        'Momentum / Relative Strength (10-bar ROC)',
+        'Volatility Breakout (Donchian + volume)',
+        'Stat Arb / Pairs Spread (z-score)',
+        'Market Making / Grid (mid-price reversion)',
+        'VWAP / TWAP Execution (slice pacing, ATR slippage)',
+      ],
+      regimes: ['TREND', 'MEAN_REVERT', 'HIGH_VOL_BREAKOUT', 'LOW_VOL_RANGE'],
+      mode: 'PAPER by default; regime-weighted scores net into BUY/SELL/HOLD intent with pre-trade guards',
+      ownerLiveSwitch: botsState.ownerLiveSwitch,
+    },
     agwVault: {
       lockedBtc: agwVaultState.lockedBtc,
       lockedEth: agwVaultState.lockedEth,

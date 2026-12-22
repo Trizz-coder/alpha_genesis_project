@@ -61,7 +61,7 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
 
   useEffect(() => {
     // Gate 2 = ALPHA_SECRET_KEY + OWNER_API_TOKEN on the server.
-    // GEMINI_API_KEY is AI-only and must not lock trading gates.
+    // ALPHA_AI_API_KEY is AI-only and must not lock trading gates.
     fetchServerKeysStatus()
       .then(setServerKeys)
       .catch(() =>

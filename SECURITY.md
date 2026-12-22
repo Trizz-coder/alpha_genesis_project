@@ -47,7 +47,7 @@ Envelope construction and verification, including:
 
 ### Key handling and secret boundaries
 
-- any server-side secret (`GEMINI_API_KEY`, `ALPHA_SECRET_KEY`,
+- any server-side secret (`ALPHA_AI_API_KEY`, `ALPHA_SECRET_KEY`,
   `OWNER_API_TOKEN`, `KRAKEN_API_KEY`, `KRAKEN_API_SECRET`,
   `ALPHA_ZONE_MNEMONIC`, `IBKR_*`) reaching the browser bundle
   (`VITE_ALPHA_PUBLISHABLE_KEY` is the browser-safe publishable key)
@@ -80,8 +80,8 @@ Envelope construction and verification, including:
 ## Operational Notes for Contributors
 
 - Never commit `.env`. Only `.env.example` belongs in the repository.
-- Secrets belong in AI Studio Settings → Secrets, not in source or in
-  `.env` on a shared host.
+- Secrets belong in Render Dashboard > alpha-genesis-env Environment Group,
+  not in source or in `.env` on a shared host.
 - The deployed frontend is a static build. Anything reachable from the
   browser must be treated as public.
 - `firebase-applet-config.json` is a client configuration. Confirm it

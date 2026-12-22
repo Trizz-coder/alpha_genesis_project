@@ -4,8 +4,8 @@ export interface ServerKeysStatus {
   checked: boolean;
   alphaSecretKeyConfigured: boolean;
   ownerApiTokenConfigured: boolean;
-  geminiApiKeyConfigured: boolean;
-  /** Gate 2 readiness: server trading keys, NOT the Gemini AI key. */
+  alphaAiApiKeyConfigured: boolean;
+  /** Gate 2 readiness: server trading keys, NOT the Alpha AI Brain key. */
   tradingKeysConfigured: boolean;
   detail: string;
 }
@@ -20,18 +20,18 @@ export function describeServerKeysStatus(
   (status.alphaSecretKeyConfigured ? present : missing).push('ALPHA_SECRET_KEY');
   (status.ownerApiTokenConfigured ? present : missing).push('OWNER_API_TOKEN');
   const tradingKeysConfigured = missing.length === 0;
-  const geminiNote = status.geminiApiKeyConfigured
-    ? 'GEMINI_API_KEY present (AI only, not required for Gate 2).'
-    : 'GEMINI_API_KEY missing (AI only, does not block Gate 2).';
+  const alphaAiNote = status.alphaAiApiKeyConfigured
+    ? 'ALPHA_AI_API_KEY present (Alpha AI Brain only, not required for Gate 2).'
+    : 'ALPHA_AI_API_KEY missing (Alpha AI Brain offline, does not block Gate 2).';
   return {
     ...status,
     checked: true,
     tradingKeysConfigured,
     detail: tradingKeysConfigured
-      ? `Server trading keys present in ${RENDER_ENV_GROUP}: ${present.join(', ')}. ${geminiNote}`
+      ? `Server trading keys present in ${RENDER_ENV_GROUP}: ${present.join(', ')}. ${alphaAiNote}`
       : `Locked: missing ${missing.join(', ')} in ${RENDER_ENV_GROUP}` +
         (present.length ? ` (present: ${present.join(', ')})` : '') +
-        `. ${geminiNote}`,
+        `. ${alphaAiNote}`,
   };
 }
 
@@ -39,7 +39,7 @@ export const UNCHECKED_SERVER_KEYS: ServerKeysStatus = {
   checked: false,
   alphaSecretKeyConfigured: false,
   ownerApiTokenConfigured: false,
-  geminiApiKeyConfigured: false,
+  alphaAiApiKeyConfigured: false,
   tradingKeysConfigured: false,
   detail: `Checking server keys in ${RENDER_ENV_GROUP}…`,
 };
@@ -47,11 +47,11 @@ export const UNCHECKED_SERVER_KEYS: ServerKeysStatus = {
 interface KeysStatusResponse {
   alphaSecretKeyConfigured?: boolean;
   ownerApiTokenConfigured?: boolean;
-  geminiApiKeyConfigured?: boolean;
+  alphaAiApiKeyConfigured?: boolean;
   capabilities?: {
     alphaSecretKeyConfigured?: boolean;
     ownerApiTokenConfigured?: boolean;
-    geminiBrainReady?: boolean;
+    alphaAiBrainReady?: boolean;
   };
 }
 
@@ -65,14 +65,14 @@ export async function fetchServerKeysStatus(): Promise<ServerKeysStatus> {
     return describeServerKeysStatus({
       alphaSecretKeyConfigured: Boolean(j.alphaSecretKeyConfigured),
       ownerApiTokenConfigured: Boolean(j.ownerApiTokenConfigured),
-      geminiApiKeyConfigured: Boolean(j.geminiApiKeyConfigured),
+      alphaAiApiKeyConfigured: Boolean(j.alphaAiApiKeyConfigured),
     });
   } catch {
     const j = await fetchJson<KeysStatusResponse>('/api/ops/capabilities');
     return describeServerKeysStatus({
       alphaSecretKeyConfigured: Boolean(j.capabilities?.alphaSecretKeyConfigured),
       ownerApiTokenConfigured: Boolean(j.capabilities?.ownerApiTokenConfigured),
-      geminiApiKeyConfigured: Boolean(j.capabilities?.geminiBrainReady),
+      alphaAiApiKeyConfigured: Boolean(j.capabilities?.alphaAiBrainReady),
     });
   }
 }

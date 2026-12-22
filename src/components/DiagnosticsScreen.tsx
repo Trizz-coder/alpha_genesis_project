@@ -189,10 +189,10 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
                   : 'Missing in Render env group'}
             </div>
             <div>
-              Gemini Key (AI only):{' '}
+              Alpha AI Brain Key (AI only):{' '}
               {!serverKeys.checked
                 ? 'Checking...'
-                : serverKeys.geminiApiKeyConfigured
+                : serverKeys.alphaAiApiKeyConfigured
                   ? 'Configured in Render env group'
                   : 'Missing in Render env group'}
             </div>
