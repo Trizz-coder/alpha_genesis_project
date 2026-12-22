@@ -1,4 +1,4 @@
-import { apiRequest } from './apiRequest.ts';
+import { apiRequest, type ApiRequestInit } from './apiRequest.ts';
 
 /**
  * Back-compat alias: ALL frontend API fetches (stocks, crypto, news,
@@ -7,6 +7,6 @@ import { apiRequest } from './apiRequest.ts';
  * instead of surfacing raw "Expected JSON ... text/html" errors.
  * Do not add a raw fetch() here again.
  */
-export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+export async function fetchJson<T>(url: string, init?: ApiRequestInit): Promise<T> {
   return apiRequest<T>(url, init);
 }

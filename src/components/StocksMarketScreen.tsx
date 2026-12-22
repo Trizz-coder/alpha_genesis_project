@@ -103,7 +103,12 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
   const [selectedSymbol, setSelectedSymbol] = useState<string>('NVDA');
   const [chartRange, setChartRange] = useState<'1d' | '5d' | '1mo'>('5d');
   const [chartPoints, setChartPoints] = useState<Array<{ time: string; price: number }>>([]);
+  // Which symbol:range the held points belong to, so the last chart can
+  // stay on screen (honestly, for the same symbol/range) while the
+  // server wakes or a refresh fails, instead of blanking to an error.
+  const [chartPointsKey, setChartPointsKey] = useState<string>('');
   const [chartError, setChartError] = useState<string | null>(null);
+  const [chartStatus, setChartStatus] = useState<string | null>(null);
   const [loadingChart, setLoadingChart] = useState(false);
 
   const [paperSide, setPaperSide] = useState<'BUY' | 'SELL'>('BUY');
@@ -504,23 +509,44 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const chartKey = `${selectedSymbol}:${chartRange}`;
     const loadChart = async () => {
       setLoadingChart(true);
       setChartError(null);
+      setChartStatus(null);
       try {
+        // Through the one retrying helper (fetchJson -> apiRequest) with
+        // a wake-up budget that covers a free Render cold start/deploy
+        // (~75s), per-attempt timeout, and visible progress. Wake-up
+        // HTML is retried here, never surfaced as "Expected JSON".
         const json = await fetchJson<{
           ok?: boolean;
           points?: Array<{ time: string; price: number }>;
           error?: string;
-        }>(`/api/stocks/chart/${encodeURIComponent(selectedSymbol)}?range=${chartRange}`);
+        }>(`/api/stocks/chart/${encodeURIComponent(selectedSymbol)}?range=${chartRange}`, {
+          wakeUpDelaysMs: [1500, 3000, 5000, 8000, 12000, 15000, 15000, 15000],
+          timeoutMs: 20_000,
+          onWakeUpRetry: ({ attempt, elapsedMs }) => {
+            if (!cancelled) {
+              setChartStatus(
+                `Server is waking up… keeping the last chart if available (retry ${attempt}, ${Math.round(elapsedMs / 1000)}s)`,
+              );
+            }
+          },
+          wakeUpMessage:
+            'Server is waking up or redeploying — chart did not load yet. Showing the last chart if available; it will retry on the next refresh.',
+        });
         if (!cancelled) {
           if (!json.ok) {
             const msg = json.error || `Chart unavailable for ${selectedSymbol}`;
             setChartError(msg);
-            setChartPoints([]);
+            // Keep the last chart for this symbol/range; only clear when
+            // the held points belong to a different symbol/range.
+            setChartPoints((prev) => (chartPointsKey === chartKey ? prev : []));
             onRecordError?.('Stocks Chart', msg);
           } else {
             setChartPoints(json.points || []);
+            setChartPointsKey(chartKey);
           }
         }
       } catch (err) {
@@ -530,13 +556,19 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
           onRecordError?.('Stocks Chart', msg);
         }
       } finally {
-        if (!cancelled) setLoadingChart(false);
+        if (!cancelled) {
+          setLoadingChart(false);
+          setChartStatus(null);
+        }
       }
     };
     void loadChart();
     return () => {
       cancelled = true;
     };
+    // chartPointsKey is read for keep-last decisions only; refetching on
+    // its change would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSymbol, chartRange]);
 
   const indices = useMemo(() => allQuotes.filter((q) => q.kind === 'index'), [allQuotes]);
@@ -1104,10 +1136,19 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
             </div>
           </div>
 
+          {(chartStatus || (chartError && chartPoints.length > 0 && chartPointsKey === `${selectedSymbol}:${chartRange}`)) && (
+            <div className="mb-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{chartStatus || chartError}</span>
+            </div>
+          )}
           <div className="h-64 w-full min-w-0">
-            {loadingChart ? (
-              <div className="h-full rounded-xl skeleton-shimmer" />
-            ) : chartError ? (
+            {loadingChart && !(chartPoints.length > 0 && chartPointsKey === `${selectedSymbol}:${chartRange}`) ? (
+              <div className="h-full flex flex-col gap-2">
+                <div className="flex-1 rounded-xl skeleton-shimmer" />
+                {chartStatus && <div className="text-xs text-slate-500 dark:text-slate-400">{chartStatus}</div>}
+              </div>
+            ) : chartError && !(chartPoints.length > 0 && chartPointsKey === `${selectedSymbol}:${chartRange}`) ? (
               <div className="h-full flex items-center justify-center gap-2 text-xs text-amber-700 dark:text-amber-400">
                 <AlertTriangle className="h-4 w-4" />
                 <span>{chartError}</span>
