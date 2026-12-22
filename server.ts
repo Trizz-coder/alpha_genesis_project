@@ -119,7 +119,9 @@ let hardenedRouter = new AlphaGenesisIlpRouter(createServerAdapter(), currentSpr
 // guardrails; the model engine underneath is replaceable via env vars:
 //   ALPHA_AI_API_KEY  (server-side only, Render alpha-genesis-env group)
 //   ALPHA_AI_BASE_URL (default https://openrouter.ai/api/v1)
-//   ALPHA_AI_MODEL    (default meta-llama/llama-3.3-70b-instruct)
+//   ALPHA_AI_MODEL    (default openrouter/free — OpenRouter Free Models Router,
+//                      $0/rate-limited; set ALPHA_AI_MODEL to
+//                      meta-llama/llama-3.3-70b-instruct to switch back to paid)
 const ALPHA_AI_SECRETS_LOCATION = 'Render Dashboard > alpha-genesis-env Environment Group';
 const ALPHA_AI_NOT_CONFIGURED =
   'Alpha AI Brain key not configured — add ALPHA_AI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.';
@@ -140,7 +142,7 @@ export function alphaAiConfig() {
   return {
     apiKey: process.env.ALPHA_AI_API_KEY?.trim() || '',
     baseUrl: (process.env.ALPHA_AI_BASE_URL?.trim() || 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
-    model: process.env.ALPHA_AI_MODEL?.trim() || 'meta-llama/llama-3.3-70b-instruct',
+    model: process.env.ALPHA_AI_MODEL?.trim() || 'openrouter/free',
     transcribeModel: process.env.ALPHA_AI_TRANSCRIBE_MODEL?.trim() || 'openai/whisper-1',
     ttsModel: process.env.ALPHA_AI_TTS_MODEL?.trim() || 'openai/tts-1',
   };
@@ -1481,6 +1483,10 @@ async function startServer() {
       configured: Boolean(cfg.apiKey),
       provider: 'Alpha AI Brain (open model)',
       model: cfg.model,
+      freeModel: cfg.model === 'openrouter/free' || cfg.model.endsWith(':free'),
+      modelNote: cfg.model === 'openrouter/free' || cfg.model.endsWith(':free')
+        ? 'Free OpenRouter model — $0, rate-limited, quality/availability may vary. Set ALPHA_AI_MODEL=meta-llama/llama-3.3-70b-instruct in Render to switch back to the paid model.'
+        : 'Paid/configured model via ALPHA_AI_MODEL.',
       baseUrl: cfg.baseUrl,
       sevenAlgorithms: ['Trend Following','Mean Reversion','Momentum / Relative Strength','Volatility Breakout','Stat Arb / Pairs Spread','Market Making / Grid','VWAP / TWAP Execution'],
       secretsLocation: ALPHA_AI_SECRETS_LOCATION,

@@ -61,7 +61,11 @@ Cryptographic primitives come from `@noble/curves`, `@noble/hashes`, and
 ## Security Notes
 
 * The Alpha AI Brain key (`ALPHA_AI_API_KEY`, open model via OpenRouter) is
-  server-side only — never in a client component or chat.
+  server-side only — never in a client component or chat. Default model is
+  `openrouter/free` (OpenRouter Free Models Router: $0, rate-limited; a free
+  OpenRouter account key is still required). Set
+  `ALPHA_AI_MODEL=meta-llama/llama-3.3-70b-instruct` in Render to switch back
+  to the paid model.
 * Accounts are Alpha Genesis accounts in PostgreSQL (`DATABASE_URL`);
   passwords are scrypt-hashed, sessions are HMAC-signed httpOnly cookies.
   No Firebase / Google sign-in.
