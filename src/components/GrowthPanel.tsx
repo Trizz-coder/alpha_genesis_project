@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AlphaUser } from '../lib/alphaAuth';
+import { apiRequest } from '../services/apiRequest';
 
 // Waitlist/referrals + PAPER leaderboard + Premium gating.
 // Honest labels: leaderboard is paper/demo only, past paper results are not
@@ -27,14 +28,9 @@ interface PremiumStatus {
 }
 
 async function growthFetch(path: string, init?: RequestInit): Promise<any> {
-  const resp = await fetch(path, {
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || data?.ok === false) {
-    throw new Error(data?.error || `Request failed (${resp.status})`);
+  const data: any = await apiRequest(path, { credentials: 'same-origin', ...init });
+  if (data?.ok === false) {
+    throw new Error(data?.error || 'Request failed');
   }
   return data;
 }

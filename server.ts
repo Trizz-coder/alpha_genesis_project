@@ -253,7 +253,26 @@ function parseAlphaAiHttpError(err: unknown, fallback: string): { statusCode: nu
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1); // Render proxy: real client IP for rate limits
+  // /api/* is JSON-only, guaranteed from the very first middleware: no
+  // SPA HTML, no Express default HTML error pages, ever. (HTML seen by the
+  // frontend can then only be Render's wake-up page, which apiRequest
+  // retries.) Unknown routes + error handler below complete the guarantee.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
   app.use(express.json({ limit: '6mb' }));
+  // Body-parser errors on /api/* return JSON, not Express HTML.
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if ((req.path.startsWith('/api/') || req.path === '/api') && !res.headersSent) {
+      const status = typeof err === 'object' && err !== null && 'status' in err && typeof (err as {status:unknown}).status === 'number'
+        ? (err as {status:number}).status : 400;
+      res.status(status).type('application/json').json({ ok: false, error: err instanceof Error ? err.message : 'Invalid request body' });
+      return;
+    }
+    next(err);
+  });
 
   const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
     .split(',')

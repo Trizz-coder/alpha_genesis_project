@@ -5,7 +5,7 @@ import {
   sha256HexBytes32,
 } from './substrateSimulator';
 import { fetchJson } from '../services/fetchJson';
-import { resolveApiUrl } from '../services/apiRequest';
+import { apiRequest } from '../services/apiRequest';
 
 export interface IlpPreparePacket {
   amount: string;
@@ -140,11 +140,9 @@ export function saveIlpState(state: IlpRouterState): void {
 export function resetIlpState(): IlpRouterState {
   const fresh = createInitialIlpState();
   saveIlpState(fresh);
-  if (typeof fetch !== 'undefined') {
-    fetch(resolveApiUrl('/api/ilp/reset'), { method: 'POST' }).catch(() => {
-      // ignore if offline
-    });
-  }
+  void apiRequest('/api/ilp/reset', { method: 'POST' }).catch(() => {
+    // ignore if offline / waking up
+  });
   return fresh;
 }
 

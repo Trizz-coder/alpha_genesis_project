@@ -1,4 +1,5 @@
 // Alpha Genesis accounts (PostgreSQL on Render). No Firebase / Google sign-in.
+import { apiRequest } from '../services/apiRequest';
 export interface AlphaUser {
   uid: string;
   email: string;
@@ -20,14 +21,9 @@ function withToken(user: Omit<AlphaUser, 'getIdToken'>, token?: string | null): 
 }
 
 async function authFetch(path: string, init?: RequestInit): Promise<any> {
-  const resp = await fetch(path, {
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || data?.ok === false) {
-    throw new Error(data?.error || `Request failed (${resp.status})`);
+  const data: any = await apiRequest(path, { credentials: 'same-origin', ...init });
+  if (data?.ok === false) {
+    throw new Error(data?.error || 'Request failed');
   }
   return data;
 }

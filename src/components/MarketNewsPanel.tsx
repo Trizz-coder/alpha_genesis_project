@@ -23,17 +23,12 @@ let sharedInFlight: Promise<NewsResponse> | null = null;
 
 function fetchNewsShared(force: boolean): Promise<NewsResponse> {
   if (!sharedInFlight) {
+    // fetchJson -> apiRequest already retries Render wake-up HTML with
+    // backoff; no second retry loop here (it would multiply the wait).
     sharedInFlight = (async () => {
-      let lastErr: unknown = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const json = await fetchJson<NewsResponse>(`/api/news?force=${force ? '1' : '0'}`);
-          if (Array.isArray(json.items) && json.items.length > 0) return json;
-          lastErr = new Error(json.error || 'Live news headlines unavailable right now.');
-        } catch (err) { lastErr = err; }
-        if (attempt < 2) await new Promise((r) => setTimeout(r, attempt === 0 ? 1000 : 3000));
-      }
-      throw lastErr instanceof Error ? lastErr : new Error('Unable to reach /api/news.');
+      const json = await fetchJson<NewsResponse>(`/api/news?force=${force ? '1' : '0'}`);
+      if (Array.isArray(json.items) && json.items.length > 0) return json;
+      throw new Error(json.error || 'Live news headlines unavailable right now.');
     })().finally(() => { sharedInFlight = null; });
   }
   return sharedInFlight;

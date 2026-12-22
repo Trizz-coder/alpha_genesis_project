@@ -40,80 +40,119 @@ export function resolveWsUrl(path: string): string {
   return `${protocol}://${window.location.host}${normalizedPath}`;
 }
 
+export class ApiRequestError extends Error {
+  status: number | null;
+  /** True when Render cold-start/deploy-switch HTML or a gateway error was
+   * returned instead of our Express JSON — safe to retry. */
+  wakeUp: boolean;
+  constructor(message: string, opts: { status?: number | null; wakeUp?: boolean } = {}) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = opts.status ?? null;
+    this.wakeUp = Boolean(opts.wakeUp);
+  }
+}
+
+export const WAKE_UP_MESSAGE =
+  'Server is waking up or redeploying — showing last data if available. Wait a few seconds and try again.';
+
+function isInternalApiPath(path: string): boolean {
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      return new URL(path).origin === window.location.origin && new URL(path).pathname.startsWith('/api');
+    } catch { return false; }
+  }
+  return path.startsWith('/api') || path.startsWith('api/');
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  // Cold start / deploy switch on Render can return an HTML wake-up page or
-  // 502/503/504 before Express sees the request. Retry those (never a real
-  // JSON API error) so chat/diagnostics don't report false Offline/HTML.
+  // THE one frontend API helper. Every /api/* fetch in the app must go
+  // through here (fetchJson delegates to this) so Render cold-start /
+  // deploy-switch HTML wake-up pages and 502/503/504 gateway responses are
+  // retried with backoff instead of surfacing raw "Expected JSON ...
+  // text/html" errors (stocks/crypto/news/diagnostics/chat alike).
+  // Real JSON API errors (not configured, rate limit, validation, auth)
+  // are never retried. GETs retry longest (~30s of backoff covers a free
+  // Render wake-up); writes retry fewer times.
+  const method = String(init?.method || 'GET').toUpperCase();
+  const idempotent = method === 'GET' || method === 'HEAD';
+  const delays = idempotent ? [1500, 3000, 5000, 8000, 12000] : [2000, 5000, 9000];
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
     try {
       return await apiRequestOnce<T>(path, init);
     } catch (err) {
       lastErr = err;
-      const msg = err instanceof Error ? err.message : '';
-      const wakeUp = /Expected JSON|received text\/html|failed \((502|503|504)\)|<!doctype/i.test(msg) && !/not configured|rate|limit/i.test(msg);
-      if (!wakeUp || attempt === 2) break;
-      await new Promise((r) => setTimeout(r, attempt === 0 ? 2500 : 5000));
+      const aborted = init?.signal?.aborted || (err instanceof Error && err.name === 'AbortError');
+      const wakeUp = err instanceof ApiRequestError && err.wakeUp;
+      if (aborted || !wakeUp || attempt === delays.length) break;
+      await sleep(delays[attempt]);
+      if (init?.signal?.aborted) break;
     }
   }
-  const msg = lastErr instanceof Error ? lastErr.message : 'Request failed';
-  if (/Expected JSON|text\/html|<!doctype/i.test(msg)) {
-    throw new Error(`Server is waking up or redeploying — ${path} did not return JSON yet. Wait a few seconds and try again.`);
+  if (lastErr instanceof ApiRequestError && lastErr.wakeUp) {
+    throw new ApiRequestError(WAKE_UP_MESSAGE, { status: lastErr.status, wakeUp: true });
   }
   throw lastErr;
 }
 
 async function apiRequestOnce<T>(path: string, init?: RequestInit): Promise<T> {
   const url = resolveApiUrl(path);
+  const internal = isInternalApiPath(path);
   const headers = new Headers(init?.headers);
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json');
   if (!headers.has('Content-Type') && init?.body !== undefined && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
-  if (ALPHA_PUBLISHABLE_KEY && !headers.has('X-Alpha-Publishable-Key')) {
+  // Publishable key + session cookie only for our own API, never external.
+  if (internal && ALPHA_PUBLISHABLE_KEY && !headers.has('X-Alpha-Publishable-Key')) {
     headers.set('X-Alpha-Publishable-Key', ALPHA_PUBLISHABLE_KEY);
   }
 
-  const res = await fetch(url, {
-    ...init,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers,
+      credentials: init?.credentials ?? (internal ? 'same-origin' : 'omit'),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    // Connection reset/refused while the free Render instance wakes.
+    throw new ApiRequestError(`Network error reaching ${path}`, { wakeUp: internal });
+  }
 
   const rawText = await res.text();
-  const contentType = res.headers.get('content-type') || '';
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const looksHtml = contentType.includes('text/html') || /^\s*<(?:!doctype|html)/i.test(rawText);
+  let parsed: unknown = null;
+  let parsedOk = false;
+  try { parsed = JSON.parse(rawText); parsedOk = true; } catch { /* non-JSON */ }
 
   if (!res.ok) {
-    let apiError: string | null = null;
-    try {
-      const parsed = JSON.parse(rawText) as { error?: unknown; message?: unknown };
-      if (typeof parsed?.error === 'string' && parsed.error.trim()) {
-        apiError = parsed.error.trim();
-      } else if (
-        parsed?.error &&
-        typeof parsed.error === 'object' &&
-        typeof (parsed.error as { message?: unknown }).message === 'string' &&
-        (parsed.error as { message: string }).message.trim()
-      ) {
-        apiError = (parsed.error as { message: string }).message.trim();
-      } else if (typeof parsed?.message === 'string' && parsed.message.trim()) {
-        apiError = parsed.message.trim();
-      }
-    } catch {
-      // Non-JSON error body (e.g., HTML error/fallback page)
+    if (looksHtml || (!parsedOk && [502, 503, 504].includes(res.status))) {
+      throw new ApiRequestError(`Wake-up/gateway response (${res.status}) for ${path}`, {
+        status: res.status, wakeUp: true,
+      });
     }
-    throw new Error(
-      apiError
-        ? `Request to ${path} failed (${res.status}): ${apiError}`
-        : `Request to ${path} failed (${res.status}): ${rawText.slice(0, 120)}`
+    let apiError: string | null = null;
+    if (parsedOk && parsed && typeof parsed === 'object') {
+      const o = parsed as { error?: unknown; message?: unknown };
+      if (typeof o.error === 'string' && o.error.trim()) apiError = o.error.trim();
+      else if (o.error && typeof o.error === 'object' && typeof (o.error as {message?:unknown}).message === 'string') apiError = (o.error as {message:string}).message;
+      else if (typeof o.message === 'string' && o.message.trim()) apiError = o.message.trim();
+    }
+    throw new ApiRequestError(
+      apiError ? `Request to ${path} failed (${res.status}): ${apiError}` : `Request to ${path} failed (${res.status})`,
+      { status: res.status },
     );
   }
 
-  if (!contentType.toLowerCase().includes('application/json')) {
-    throw new Error(`Expected JSON from ${path}, received ${contentType || 'non-JSON'}`);
+  if (looksHtml || !parsedOk) {
+    // 200 + HTML is the SPA/wake-up page answering an API call: retryable.
+    throw new ApiRequestError(`Non-JSON response for ${path}`, { status: res.status, wakeUp: true });
   }
-
-  try {
-    return JSON.parse(rawText) as T;
-  } catch {
-    throw new Error(`Expected valid JSON from ${path}, got: ${rawText.slice(0, 80)}`);
-  }
+  return parsed as T;
 }
