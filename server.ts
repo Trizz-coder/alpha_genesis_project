@@ -216,6 +216,10 @@ async function alphaAiChatCompletion(params: {
     try { json = JSON.parse(raw); } catch { /* non-JSON */ }
     if (!resp.ok) {
       const msg = json?.error?.message || raw.slice(0, 300) || `Alpha AI Brain provider error (HTTP ${resp.status}).`;
+      // Free-router models may not support tool calling: retry plain chat.
+      if (params.tools?.length && resp.status === 400 && /tool|function/i.test(String(msg))) {
+        return alphaAiChatCompletion({ messages: params.messages, temperature: params.temperature });
+      }
       throw new AlphaAiHttpError(resp.status === 429 || resp.status === 503 || resp.status === 400 || resp.status === 401 || resp.status === 403 ? resp.status : 502, msg);
     }
     const choice = json?.choices?.[0]?.message ?? {};
@@ -227,7 +231,7 @@ async function alphaAiChatCompletion(params: {
         }).filter((t: any) => t.name)
       : [];
     return {
-      text: typeof choice.content === 'string' ? choice.content.trim() : '',
+      text: typeof choice.content === 'string' ? choice.content.trim() : Array.isArray(choice.content) ? choice.content.map((c:any)=>typeof c?.text==='string'?c.text:'').join('').trim() : '',
       toolCalls,
       assistantMessage: { role: 'assistant', content: choice.content ?? null, ...(choice.tool_calls ? { tool_calls: choice.tool_calls } : {}) },
       model: typeof json?.model === 'string' ? json.model : cfg.model,
@@ -248,6 +252,7 @@ function parseAlphaAiHttpError(err: unknown, fallback: string): { statusCode: nu
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1); // Render proxy: real client IP for rate limits
   app.use(express.json({ limit: '6mb' }));
 
   const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
@@ -255,6 +260,7 @@ async function startServer() {
     .map((s) => s.trim())
     .filter(Boolean);
   app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
     // Key verification is callable from any website/app: open CORS, no credentials.
     if (req.path === '/v1/keys/verify') {
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -294,6 +300,8 @@ async function startServer() {
       ok: true,
       service: 'alpha-genesis-server',
       timestamp: new Date().toISOString(),
+      aiConfigured: Boolean(alphaAiConfig().apiKey),
+      aiModel: alphaAiConfig().model,
       ...(activeNgrokUrl ? { ngrokUrl: activeNgrokUrl } : {}),
     });
   });
@@ -4452,6 +4460,8 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
     const distDir = path.resolve(__dirname, 'dist');
     const staticRequestLimits = new Map<string, { count: number; resetAt: number }>();
     app.use((req, res, next) => {
+      if (req.path.startsWith('/api')) { res.status(404).type('application/json').json({ ok:false, error:`API route not found: ${req.method} ${req.originalUrl}` }); return; }
+      if (req.path.startsWith('/assets/')) { next(); return; }
       const now = Date.now();
       const key = req.ip || 'unknown';
       let limit = staticRequestLimits.get(key);
@@ -4463,7 +4473,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
         }
         limit = { count: 1, resetAt: now + 15 * 60 * 1000 };
         staticRequestLimits.set(key, limit);
-      } else if (limit.count >= 100) {
+      } else if (limit.count >= 2000) {
         res.setHeader('Retry-After', String(Math.ceil((limit.resetAt - now) / 1000)));
         res.status(429).send('Too many requests, try again later.');
         return;

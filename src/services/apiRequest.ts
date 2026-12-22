@@ -41,6 +41,29 @@ export function resolveWsUrl(path: string): string {
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  // Cold start / deploy switch on Render can return an HTML wake-up page or
+  // 502/503/504 before Express sees the request. Retry those (never a real
+  // JSON API error) so chat/diagnostics don't report false Offline/HTML.
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await apiRequestOnce<T>(path, init);
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : '';
+      const wakeUp = /Expected JSON|received text\/html|failed \((502|503|504)\)|<!doctype/i.test(msg) && !/not configured|rate|limit/i.test(msg);
+      if (!wakeUp || attempt === 2) break;
+      await new Promise((r) => setTimeout(r, attempt === 0 ? 2500 : 5000));
+    }
+  }
+  const msg = lastErr instanceof Error ? lastErr.message : 'Request failed';
+  if (/Expected JSON|text\/html|<!doctype/i.test(msg)) {
+    throw new Error(`Server is waking up or redeploying — ${path} did not return JSON yet. Wait a few seconds and try again.`);
+  }
+  throw lastErr;
+}
+
+async function apiRequestOnce<T>(path: string, init?: RequestInit): Promise<T> {
   const url = resolveApiUrl(path);
   const headers = new Headers(init?.headers);
   if (!headers.has('Content-Type') && init?.body !== undefined && !(init.body instanceof FormData)) {

@@ -63,6 +63,8 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
 
   useEffect(() => {
     void checkServer();
+    const t = setInterval(() => void checkServer(), 30000);
+    return () => clearInterval(t);
   }, []);
 
   const priceFeedLive = marketSource !== 'offline-reference' || streamStatus === 'open';
@@ -179,7 +181,7 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
             Stocks: {stocksStatus.liveCount}/{stocksStatus.totalCount} quotes (Yahoo delayed)
           </div>
           <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 font-mono">
-            <div>Backend API: {serverHealthy === null ? 'Checking...' : serverHealthy ? 'Reachable' : 'Offline'}</div>
+            <div>Backend API: {serverHealthy === null ? 'Checking...' : serverHealthy ? 'Reachable' : 'Waking up / unreachable — rechecking'}</div>
             <div>
               Server trading keys (Gate 2):{' '}
               {!serverKeys.checked
