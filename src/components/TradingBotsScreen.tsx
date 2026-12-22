@@ -17,7 +17,7 @@ import { ArbitrageAuditView, ArbitrageRiskDisclosureFooter } from './ArbitrageAu
 import { InteractiveBrokersOwnerCard } from './InteractiveBrokersOwnerCard';
 import { UnifiedSevenAlgoPanel } from './UnifiedSevenAlgoPanel';
 import { evaluateTradeGuardrails, loadRiskPolicy } from '../engine/tradeGuardrails';
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { AlphaUser } from '../lib/alphaAuth';
 import { fetchJson } from '../services/fetchJson';
 import {
   ServerKeysStatus,
@@ -30,7 +30,7 @@ interface TradingBotsScreenProps {
   cryptoState: CryptoAppState;
   botsState: TradingBotsState;
   walletConnected: boolean;
-  firebaseUser?: FirebaseUser | null;
+  alphaUser?: AlphaUser | null;
   onUpdateBotsState: (next: TradingBotsState) => void;
   onApplyCryptoState: (next: CryptoAppState) => void;
   onRecordError?: (source: string, message: string) => void;
@@ -43,7 +43,7 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
   cryptoState,
   botsState,
   walletConnected,
-  firebaseUser,
+  alphaUser,
   onUpdateBotsState,
   onApplyCryptoState,
   onRecordError,
@@ -380,7 +380,7 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
       </section>
 
       {/* Owner Screen: Interactive Brokers OAuth & Paper Setup */}
-      <InteractiveBrokersOwnerCard firebaseUser={firebaseUser} />
+      <InteractiveBrokersOwnerCard alphaUser={alphaUser} />
 
       {/* Unified Seven-Algo Regime & Netted Intent Workbench */}
       <UnifiedSevenAlgoPanel

@@ -48,10 +48,10 @@ Envelope construction and verification, including:
 ### Key handling and secret boundaries
 
 - any server-side secret (`ALPHA_AI_API_KEY`, `ALPHA_SECRET_KEY`,
-  `OWNER_API_TOKEN`, `KRAKEN_API_KEY`, `KRAKEN_API_SECRET`,
+  `OWNER_API_TOKEN`, `DATABASE_URL`, `SESSION_SECRET`, `KRAKEN_API_KEY`, `KRAKEN_API_SECRET`,
   `ALPHA_ZONE_MNEMONIC`, `IBKR_*`) reaching the browser bundle
   (`VITE_ALPHA_PUBLISHABLE_KEY` is the browser-safe publishable key)
-- `firebase-admin` or any other privileged SDK being imported into client code
+- privileged server code (accounts DB, session signing) being imported into client code
 - private key material being logged, transmitted, or persisted in plaintext
 
 ### Contract and vault logic (`contracts/`)
@@ -60,10 +60,11 @@ Envelope construction and verification, including:
   affecting custody, minting, redemption or reserve accounting
 - discrepancies between the deployed wrapper and the source in this repo
 
-### Access control (`firestore.rules`)
+### Access control (Alpha Genesis accounts)
 
-- rules that permit reading or writing another user's data
-- rules that can be bypassed by a direct SDK call
+- session cookie/token forgery, privilege escalation to the owner role,
+  or reading/writing another user's account data
+- password hashing or login rate-limit bypasses
 
 ### Out of scope
 
@@ -84,9 +85,9 @@ Envelope construction and verification, including:
   not in source or in `.env` on a shared host.
 - The deployed frontend is a static build. Anything reachable from the
   browser must be treated as public.
-- `firebase-applet-config.json` is a client configuration. Confirm it
-  contains only public Firebase values and no service-account credentials
-  before changing it.
+- Accounts live in PostgreSQL via `DATABASE_URL` (Render alpha-genesis-env
+  group). Passwords are scrypt-hashed; sessions are HMAC-signed httpOnly
+  cookies. Never commit a database URL or session secret.
 - Run `npm run lint` (`tsc --noEmit`) before opening a pull request.
 
 ## Disclosure

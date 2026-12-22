@@ -7,7 +7,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { AlphaUser } from '../lib/alphaAuth';
 import { fetchJson } from '../services/fetchJson';
 
 export interface IbkrPublicKit {
@@ -40,7 +40,7 @@ export interface IbkrStatusResponse {
 }
 
 interface InteractiveBrokersOwnerCardProps {
-  firebaseUser?: FirebaseUser | null;
+  alphaUser?: AlphaUser | null;
   onStatusChange?: (status: IbkrStatusResponse) => void;
 }
 
@@ -70,7 +70,7 @@ function downloadPemFile(filename: string, contents: string) {
 }
 
 export const InteractiveBrokersOwnerCard: React.FC<InteractiveBrokersOwnerCardProps> = ({
-  firebaseUser,
+  alphaUser,
   onStatusChange,
 }) => {
   const [status, setStatus] = useState<IbkrStatusResponse | null>(null);
@@ -94,16 +94,16 @@ export const InteractiveBrokersOwnerCard: React.FC<InteractiveBrokersOwnerCardPr
 
   const buildAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (firebaseUser) {
+    if (alphaUser) {
       try {
-        const token = await firebaseUser.getIdToken();
+        const token = await alphaUser.getIdToken();
         if (token) headers.Authorization = `Bearer ${token}`;
       } catch {
         // Proceed cleanly
       }
     }
     return headers;
-  }, [firebaseUser]);
+  }, [alphaUser]);
 
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;

@@ -11,8 +11,12 @@ import net from 'node:net';
 import { promisify } from 'util';
 import { fileURLToPath } from 'url';
 import { WebSocket as WsClient, WebSocketServer } from 'ws';
-import { getApp, getApps, initializeApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
-import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import {
+  accountsConfigured,
+  accountsDatabaseConfigured,
+  registerAlphaAuthRoutes,
+  sessionFromRequest,
+} from './server/alphaAuth.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
 import { AlphaGenesisIlpRouter } from './ilp/alphaGenesisIlpRouter.ts';
@@ -88,17 +92,6 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const execFileAsync = promisify(execFile);
-
-let firebaseAdminApp: FirebaseAdminApp | null = null;
-try {
-  const fbConfigRaw = readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
-  const fbConfig = JSON.parse(fbConfigRaw) as { projectId?: string };
-  if (fbConfig.projectId && fbConfig.projectId !== 'remixed-project-id') {
-    firebaseAdminApp = getApps().length ? getApp() : initializeApp({ projectId: fbConfig.projectId });
-  }
-} catch {
-  firebaseAdminApp = null;
-}
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -268,6 +261,7 @@ async function startServer() {
       }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -286,6 +280,8 @@ async function startServer() {
       ...(activeNgrokUrl ? { ngrokUrl: activeNgrokUrl } : {}),
     });
   });
+
+  registerAlphaAuthRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {
@@ -1462,6 +1458,8 @@ async function startServer() {
       ownerApiTokenConfigured,
       alphaAiApiKeyConfigured,
       tradingKeysConfigured: alphaSecretKeyConfigured && ownerApiTokenConfigured,
+      accountsDatabaseConfigured: accountsDatabaseConfigured(),
+      accountsConfigured: accountsConfigured(),
       secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     });
   });
@@ -2997,6 +2995,7 @@ async function startServer() {
     const alphaZoneHop = loadServerZoneHopConfig();
 
     const optionalPartnerSecretsNeeded: string[] = [];
+    if (!accountsDatabaseConfigured()) optionalPartnerSecretsNeeded.push('DATABASE_URL');
     if (!alphaAiBrainReady) optionalPartnerSecretsNeeded.push('ALPHA_AI_API_KEY');
     if (!alphaPublishableKeyConfigured) optionalPartnerSecretsNeeded.push('VITE_ALPHA_PUBLISHABLE_KEY');
     if (!alphaSecretKeyConfigured) optionalPartnerSecretsNeeded.push('ALPHA_SECRET_KEY');
@@ -3015,7 +3014,8 @@ async function startServer() {
       alphaSecretKeyConfigured,
       ownerApiTokenConfigured,
       ilpRouterReady: true,
-      firebaseAdminReady: Boolean(firebaseAdminApp),
+      accountsDatabaseConfigured: accountsDatabaseConfigured(),
+      accountsConfigured: accountsConfigured(),
       krakenKeysReady,
       krakenWithdrawKeyReady,
       banxaReady,
@@ -3255,57 +3255,34 @@ async function startServer() {
     };
   }
 
-  async function verifyBearerTokenOptional(req: express.Request): Promise<{ uid: string } | null> {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ') || !firebaseAdminApp) return null;
-    const idToken = authHeader.slice('Bearer '.length).trim();
-    if (!idToken) return null;
-    try {
-      const decoded = await getAdminAuth(firebaseAdminApp).verifyIdToken(idToken);
-      if (decoded.email_verified !== true) return null;
-      return { uid: decoded.uid };
-    } catch {
-      return null;
-    }
+  async function verifyBearerTokenOptional(
+    req: express.Request
+  ): Promise<{ uid: string; email: string; role: 'owner' | 'user' } | null> {
+    const session = sessionFromRequest(req);
+    if (!session) return null;
+    return { uid: session.sub, email: session.email, role: session.role };
   }
 
   async function requireVerifiedOwner(
     req: express.Request,
     res: express.Response
-  ): Promise<{ uid: string } | null> {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  ): Promise<{ uid: string; email: string; role: 'owner' | 'user' } | null> {
+    const session = sessionFromRequest(req);
+    if (!session) {
       res.status(401).json({
         ok: false,
-        error: 'Sign in with Google first to authorize live Kraken cash-out actions.',
+        error: 'Sign in to your Alpha Genesis account first to authorize live cash-out actions.',
       });
       return null;
     }
-    const idToken = authHeader.slice('Bearer '.length).trim();
-    if (!idToken || !firebaseAdminApp) {
-      res.status(401).json({
+    if (session.role !== 'owner') {
+      res.status(403).json({
         ok: false,
-        error: 'Authorization token missing or Firebase verification is unavailable.',
+        error: 'Owner account required for live cash-out actions. Paper mode remains available.',
       });
       return null;
     }
-    try {
-      const decoded = await getAdminAuth(firebaseAdminApp).verifyIdToken(idToken);
-      if (decoded.email_verified !== true) {
-        res.status(403).json({
-          ok: false,
-          error: 'A verified Google account email is required for live cash-out actions.',
-        });
-        return null;
-      }
-      return { uid: decoded.uid };
-    } catch {
-      res.status(401).json({
-        ok: false,
-        error: 'Session token expired or invalid. Sign in with Google again.',
-      });
-      return null;
-    }
+    return { uid: session.sub, email: session.email, role: session.role };
   }
 
   function parseCashOutAssetOrAgw(raw: unknown): CashOutAsset | 'AGW' | null {
@@ -3836,7 +3813,7 @@ async function startServer() {
     if (!verified) {
       res.status(401).json({
         ok: false,
-        error: 'Session token expired or invalid. Sign in with Google again.',
+        error: 'Session expired or invalid. Sign in to your Alpha Genesis account again.',
       });
       return false;
     }

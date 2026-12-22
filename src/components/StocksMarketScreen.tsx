@@ -10,7 +10,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { AlphaUser } from '../lib/alphaAuth';
 import {
   StockQuoteItem,
   StocksPaperState,
@@ -82,7 +82,7 @@ interface StocksMarketScreenProps {
   lastFetchedAt: string | null;
   loadingQuotes: boolean;
   paperState: StocksPaperState;
-  firebaseUser?: FirebaseUser | null;
+  alphaUser?: AlphaUser | null;
   onRefreshQuotes: (force?: boolean) => void;
   onUpdatePaperState: (next: StocksPaperState) => void;
   onOpenOwnerIbkrSetup?: () => void;
@@ -94,7 +94,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
   lastFetchedAt,
   loadingQuotes,
   paperState,
-  firebaseUser,
+  alphaUser,
   onRefreshQuotes,
   onUpdatePaperState,
   onOpenOwnerIbkrSetup,
@@ -257,9 +257,9 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
 
   const buildAuthHeaders = async (): Promise<Record<string, string>> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (firebaseUser) {
+    if (alphaUser) {
       try {
-        const token = await firebaseUser.getIdToken();
+        const token = await alphaUser.getIdToken();
         if (token) headers.Authorization = `Bearer ${token}`;
       } catch {
         // continue

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { AlphaUser } from './lib/alphaAuth';
 import {
   Activity,
   ArrowDownUp,
@@ -47,7 +47,8 @@ import { CryptoWebsitePortal, type ProtocolVerificationSummary } from './compone
 import { AppErrorLogEntry, DiagnosticsScreen } from './components/DiagnosticsScreen';
 import { EventLedger } from './components/EventLedger';
 import { GoogleFormsPanel } from './components/GoogleFormsPanel';
-import { GoogleSignInButton } from './components/GoogleSignInButton';
+import { AlphaAccountButton } from './components/GoogleSignInButton';
+import { AlphaAccountPanel } from './components/AlphaAccountPanel';
 import { IlpRouterWorkspace } from './components/IlpRouterWorkspace';
 import { InterledgerZoneScreen } from './components/InterledgerZoneScreen';
 import { OpsDoctorScreen } from './components/OpsDoctorScreen';
@@ -149,11 +150,9 @@ import {
 } from './engine/cryptoPlatformSimulator';
 import { MarketDataStream, MarketTick, StreamStatus } from './services/marketDataStream';
 import {
-  getAccessToken,
-  googleSignIn,
-  initAuth,
-  logoutGoogle,
-} from './lib/firebase';
+  fetchCurrentUser,
+  logoutAlphaAccount,
+} from './lib/alphaAuth';
 import {
   AgwVaultState,
   isValidBtcAddress,
@@ -217,7 +216,7 @@ import {
   subscribeUserCashOutJobs,
   subscribeUserOrders,
   syncUserProfile,
-} from './services/firestoreSync';
+} from './services/accountSync';
 import { isDeployedWrapperAddress } from './services/alphaGenesisWrapperContract';
 import { fetchJson } from './services/fetchJson';
 import { resolveWsUrl } from './services/apiRequest';
@@ -305,10 +304,9 @@ export default function App() {
   const [walletStatusMsg, setWalletStatusMsg] = useState<string | null>(null);
   const activeIdentityAddress = connectedWalletAddresses?.ethereum.address || walletAddress;
 
-  // Firebase Auth & Google Workspace State (access token cached in memory only)
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [workspaceAccessToken, setWorkspaceAccessToken] = useState<string | null>(null);
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  // Alpha Genesis account state (PostgreSQL on Render; no Firebase/Google)
+  const [alphaUser, setAlphaUser] = useState<AlphaUser | null>(null);
+  const [accountPanelOpen, setAccountPanelOpen] = useState(false);
   const [hydratedUid, setHydratedUid] = useState<string | null>(null);
   const [executedOrders, setExecutedOrders] = useState<PersistedTradeOrder[]>([]);
   const latestCryptoRef = useRef(cryptoState);
@@ -513,9 +511,9 @@ export default function App() {
       const filtered = prev.filter((j) => j.id !== job.id);
       return [job, ...filtered].slice(0, 25);
     });
-    if (firebaseUser) {
-      void saveCashOutJob(firebaseUser.uid, job).catch((err) => {
-        console.error('Failed to persist cash-out job to Firestore:', err);
+    if (alphaUser) {
+      void saveCashOutJob(alphaUser.uid, job).catch((err) => {
+        console.error('Failed to persist cash-out job locally:', err);
       });
     }
   };
@@ -1306,45 +1304,34 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    const unsub = initAuth(
-      async (user, token) => {
+    void fetchCurrentUser().then(async (user) => {
+      if (!active || !user) return;
+      setAlphaUser(user);
+      try {
+        const remotePortfolio = await loadUserPortfolio(user.uid);
         if (!active) return;
-        setFirebaseUser(user);
-        setWorkspaceAccessToken(token || getAccessToken());
-        try {
-          await syncUserProfile(user);
-          const remotePortfolio = await loadUserPortfolio(user.uid);
-          if (!active) return;
-          if (remotePortfolio) {
-            setCryptoState(remotePortfolio);
-          } else {
-            await saveUserPortfolio(user.uid, latestCryptoRef.current);
-          }
-          if (active) setHydratedUid(user.uid);
-        } catch (err) {
-          console.error('Firestore profile/portfolio sync error:', err);
+        if (remotePortfolio) {
+          setCryptoState(remotePortfolio);
+        } else {
+          await saveUserPortfolio(user.uid, latestCryptoRef.current);
         }
-      },
-      () => {
-        if (!active) return;
-        setFirebaseUser(null);
-        setWorkspaceAccessToken(null);
-        setHydratedUid(null);
+        if (active) setHydratedUid(user.uid);
+      } catch (err) {
+        console.error('Account portfolio sync error:', err);
       }
-    );
+    });
     return () => {
       active = false;
-      unsub();
     };
   }, []);
 
   useEffect(() => {
-    if (!firebaseUser) {
+    if (!alphaUser) {
       setExecutedOrders([]);
       return;
     }
-    const unsubOrders = subscribeUserOrders(firebaseUser.uid, setExecutedOrders);
-    const unsubCashOutJobs = subscribeUserCashOutJobs(firebaseUser.uid, (remoteJobs) => {
+    const unsubOrders = subscribeUserOrders(alphaUser.uid, setExecutedOrders);
+    const unsubCashOutJobs = subscribeUserCashOutJobs(alphaUser.uid, (remoteJobs) => {
       if (remoteJobs.length === 0) return;
       setCashOutJobs((prev) => {
         const merged = new Map<string, CashOutJob>();
@@ -1359,37 +1346,41 @@ export default function App() {
       unsubOrders();
       unsubCashOutJobs();
     };
-  }, [firebaseUser]);
+  }, [alphaUser]);
 
   useEffect(() => {
-    if (!firebaseUser || hydratedUid !== firebaseUser.uid) return;
+    if (!alphaUser || hydratedUid !== alphaUser.uid) return;
     const timer = setTimeout(() => {
-      void saveUserPortfolio(firebaseUser.uid, cryptoState).catch((err) => {
-        console.error('Failed to sync portfolio to Firestore:', err);
+      void saveUserPortfolio(alphaUser.uid, cryptoState).catch((err) => {
+        console.error('Failed to sync portfolio locally:', err);
       });
     }, 500);
     return () => clearTimeout(timer);
-  }, [cryptoState, firebaseUser, hydratedUid]);
+  }, [cryptoState, alphaUser, hydratedUid]);
 
-  const handleGoogleSignIn = async () => {
-    setIsLoggingIn(true);
+  const handleAlphaSignedIn = async (user: AlphaUser) => {
+    setAlphaUser(user);
+    setWalletStatusMsg(
+      user.role === 'owner'
+        ? `Welcome back, Travis — signed in as Owner (${user.email}).`
+        : `Welcome to Alpha Genesis, ${user.displayName || user.email}.`
+    );
     try {
-      const res = await googleSignIn();
-      setFirebaseUser(res.user);
-      setWorkspaceAccessToken(res.accessToken);
+      const remotePortfolio = await loadUserPortfolio(user.uid);
+      if (remotePortfolio) {
+        setCryptoState(remotePortfolio);
+      } else {
+        await saveUserPortfolio(user.uid, latestCryptoRef.current);
+      }
+      setHydratedUid(user.uid);
     } catch (err) {
-      setWalletStatusMsg(
-        err instanceof Error ? err.message : 'Google Sign-In was canceled or failed.'
-      );
-    } finally {
-      setIsLoggingIn(false);
+      console.error('Account portfolio sync error:', err);
     }
   };
 
-  const handleGoogleSignOut = async () => {
-    await logoutGoogle();
-    setFirebaseUser(null);
-    setWorkspaceAccessToken(null);
+  const handleAlphaSignOut = async () => {
+    await logoutAlphaAccount();
+    setAlphaUser(null);
     setHydratedUid(null);
   };
 
@@ -1826,7 +1817,7 @@ export default function App() {
                           { id: 'claims', label: 'DEX & Liquidity', icon: ArrowDownUp },
                           { id: 'admin', label: 'Staking & Lending', icon: Coins },
                           { id: 'audit', label: 'Governance & Launch', icon: Vote },
-                          { id: 'source', label: 'Google Forms', icon: FileText },
+                          { id: 'source', label: 'Governance Feedback', icon: FileText },
                           { id: 'events', label: 'Every-Platform SDK', icon: Cpu },
                         ]
                       : layer === 'evm'
@@ -2664,36 +2655,27 @@ export default function App() {
 
           <div className="flex items-center gap-2.5 shrink-0">
             <PWAInstallButton variant="header" />
-            {firebaseUser ? (
+            {alphaUser ? (
               <div className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 <span className="max-w-[140px] truncate font-medium">
-                  {firebaseUser.displayName || firebaseUser.email}
+                  {alphaUser.displayName || alphaUser.email}
                 </span>
-                {!workspaceAccessToken && (
-                  <button
-                    type="button"
-                    onClick={() => void handleGoogleSignIn()}
-                    disabled={isLoggingIn}
-                    className="text-sky-700 hover:underline dark:text-sky-400 whitespace-nowrap"
-                  >
-                    Connect Forms
-                  </button>
+                {alphaUser.role === 'owner' && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                    Owner
+                  </span>
                 )}
                 <button
                   type="button"
-                  onClick={() => void handleGoogleSignOut()}
-                  aria-label="Sign out of Google"
+                  onClick={() => void handleAlphaSignOut()}
+                  aria-label="Sign out of Alpha Genesis"
                   className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                 </button>
               </div>
             ) : (
-              <GoogleSignInButton
-                onClick={() => void handleGoogleSignIn()}
-                disabled={isLoggingIn}
-                label={isLoggingIn ? 'Signing in...' : 'Sign in with Google'}
-              />
+              <AlphaAccountButton onClick={() => setAccountPanelOpen(true)} />
             )}
             <button
               type="button"
@@ -2817,8 +2799,8 @@ export default function App() {
                       source: 'Ticket',
                     };
                     setPaperLedger((prev) => [ledgerRow, ...prev].slice(0, 200));
-                    if (firebaseUser) {
-                      void recordExecutedOrder(firebaseUser.uid, {
+                    if (alphaUser) {
+                      void recordExecutedOrder(alphaUser.uid, {
                         symbol: order.symbol,
                         side: order.side,
                         quantity: order.quantity,
@@ -2999,7 +2981,7 @@ export default function App() {
                 if (res.ok) setCryptoState(res.next);
                 return { ok: res.ok, message: res.message };
               }}
-              isCloudSynced={Boolean(firebaseUser && hydratedUid === firebaseUser.uid)}
+              isCloudSynced={Boolean(alphaUser && hydratedUid === alphaUser.uid)}
             />
           )}
           {layer === 'crypto' && currentNav.id === 'claims' && (
@@ -3072,10 +3054,8 @@ export default function App() {
           )}
           {layer === 'crypto' && currentNav.id === 'source' && (
             <GoogleFormsPanel
-              accessToken={workspaceAccessToken}
-              userEmail={firebaseUser?.email ?? null}
-              isLoggingIn={isLoggingIn}
-              onGoogleSignIn={handleGoogleSignIn}
+              userEmail={alphaUser?.email ?? null}
+              onOpenAccount={() => setAccountPanelOpen(true)}
             />
           )}
           {layer === 'crypto' && currentNav.id === 'events' && (
@@ -3112,7 +3092,7 @@ export default function App() {
           {layer === 'evm' && section === 'admin' && (
             <OwnerAdmin
               state={evmState}
-              firebaseUser={firebaseUser}
+              alphaUser={alphaUser}
               onSetSupportedAsset={(asset, supported) =>
                 commitEvm(execSetSupportedAsset(evmState, asset, supported))
               }
@@ -3350,7 +3330,7 @@ export default function App() {
               cryptoState={cryptoState}
               botsState={botsState}
               walletConnected={Boolean(activeIdentityAddress)}
-              firebaseUser={firebaseUser}
+              alphaUser={alphaUser}
               onUpdateBotsState={(nextBots) => {
                 if (nextBots.tradeHistory.length > botsState.tradeHistory.length) {
                   const newest = nextBots.tradeHistory[0];
@@ -3384,7 +3364,7 @@ export default function App() {
               lastFetchedAt={stocksFetchedAt}
               loadingQuotes={loadingStocks}
               paperState={stocksPaperState}
-              firebaseUser={firebaseUser}
+              alphaUser={alphaUser}
               onRefreshQuotes={handleRefreshStocksProp}
               onOpenOwnerIbkrSetup={() => {
                 setLayer('bots');
@@ -3457,7 +3437,7 @@ export default function App() {
               receipts={cashOutReceipts}
               walletAddresses={connectedWalletAddresses}
               signingSession={walletSigningSession}
-              firebaseUser={firebaseUser}
+              alphaUser={alphaUser}
               cashOutStatus={cashOutStatus}
               onRefreshCashOutStatus={() => {
                 void refreshCashOutStatus();
@@ -3468,9 +3448,7 @@ export default function App() {
                 setLayer('wallet');
                 setSection('vault');
               }}
-              onRequestGoogleSignIn={() => {
-                void handleGoogleSignIn();
-              }}
+              onRequestAlphaSignIn={() => setAccountPanelOpen(true)}
               onToggleLive={(enabled) => {
                 setOwnerCashOutLiveSwitch(enabled && cashOutStatus.krakenConfigured);
               }}
@@ -3626,6 +3604,11 @@ export default function App() {
           )}
         </main>
       </div>
+      <AlphaAccountPanel
+        open={accountPanelOpen}
+        onClose={() => setAccountPanelOpen(false)}
+        onSignedIn={(user) => void handleAlphaSignedIn(user)}
+      />
       <OfflineIndicator />
     </div>
   );

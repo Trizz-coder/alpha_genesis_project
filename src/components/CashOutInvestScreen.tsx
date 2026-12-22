@@ -12,7 +12,7 @@
 // ============================================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { AlphaUser } from '../lib/alphaAuth';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -102,13 +102,13 @@ export interface CashOutInvestProps {
   receipts?: Receipt[];
   walletAddresses?: WalletAddresses | null;
   signingSession?: BuiltInWalletSigningSession | null;
-  firebaseUser?: User | null;
+  alphaUser?: AlphaUser | null;
   cashOutStatus?: CashOutServiceStatus;
   onRefreshCashOutStatus?: () => void;
   cashOutJobs?: CashOutJob[];
   onUpsertCashOutJob?: (job: CashOutJob) => void;
   onOpenWallet?: () => void;
-  onRequestGoogleSignIn?: () => void;
+  onRequestAlphaSignIn?: () => void;
 }
 
 const EXCHANGE_SELL_FEE_RATE = 0.006;
@@ -234,7 +234,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
   receipts: externalReceipts,
   walletAddresses,
   signingSession,
-  firebaseUser,
+  alphaUser,
   cashOutStatus = {
     krakenConfigured: false,
     withdrawKeyConfigured: false,
@@ -246,7 +246,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
   cashOutJobs = [],
   onUpsertCashOutJob,
   onOpenWallet,
-  onRequestGoogleSignIn,
+  onRequestAlphaSignIn,
 }) => {
   const leftRailRef = useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('kraken_cad');
@@ -352,8 +352,8 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     setQuoteError(null);
     try {
       const headers: Record<string, string> = {};
-      if (firebaseUser) {
-        const token = await firebaseUser.getIdToken();
+      if (alphaUser) {
+        const token = await alphaUser.getIdToken();
         headers.Authorization = `Bearer ${token}`;
       }
       const params = new URLSearchParams({
@@ -431,8 +431,8 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
         ? (async (): Promise<BuyQuoteResponse> => {
             try {
               const headers: Record<string, string> = {};
-              if (firebaseUser) {
-                const token = await firebaseUser.getIdToken();
+              if (alphaUser) {
+                const token = await alphaUser.getIdToken();
                 headers.Authorization = `Bearer ${token}`;
               }
               return await fetchJson<BuyQuoteResponse>(
@@ -526,10 +526,10 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
 
   const handleStartLiveCashOut = async () => {
     setNotice(null);
-    if (!firebaseUser) {
+    if (!alphaUser) {
       setNotice({
         ok: false,
-        text: 'Sign in with Google first to authorize and save live cash-out jobs.',
+        text: 'Sign in to your Alpha Genesis account first to authorize and save live cash-out jobs.',
       });
       return;
     }
@@ -571,7 +571,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
 
     setStartingJob(true);
     try {
-      const idToken = await firebaseUser.getIdToken();
+      const idToken = await alphaUser.getIdToken();
       const data = await fetchJson<{
         ok?: boolean;
         job?: CashOutJob;
@@ -620,14 +620,14 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
   };
 
   const handleConfirmSendHash = async (job: CashOutJob, txHash: string) => {
-    if (!firebaseUser) {
-      setNotice({ ok: false, text: 'Sign in with Google first.' });
+    if (!alphaUser) {
+      setNotice({ ok: false, text: 'Sign in to your Alpha Genesis account first.' });
       return;
     }
     setJobActionBusyId(job.id);
     setNotice(null);
     try {
-      const idToken = await firebaseUser.getIdToken();
+      const idToken = await alphaUser.getIdToken();
       const data = await fetchJson<{ ok?: boolean; job?: CashOutJob; error?: string }>(
         '/api/cashout/confirm-send',
         {
@@ -689,8 +689,8 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
   };
 
   const handleAdvanceJob = async (job: CashOutJob) => {
-    if (!firebaseUser) {
-      setNotice({ ok: false, text: 'Sign in with Google first.' });
+    if (!alphaUser) {
+      setNotice({ ok: false, text: 'Sign in to your Alpha Genesis account first.' });
       return;
     }
     if (!gates.liveEnabledByOwner) {
@@ -703,7 +703,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     setJobActionBusyId(job.id);
     setNotice(null);
     try {
-      const idToken = await firebaseUser.getIdToken();
+      const idToken = await alphaUser.getIdToken();
       const data = await fetchJson<{ ok?: boolean; job?: CashOutJob; error?: string }>(
         '/api/cashout/advance',
         {
@@ -1395,16 +1395,16 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                         </span>
                       </label>
 
-                      {!firebaseUser && (
+                      {!alphaUser && (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300/60 dark:border-slate-700 bg-white/60 dark:bg-slate-900/60 p-2.5">
-                          <span>Sign in with Google to authorize server Kraken calls and persist receipts.</span>
-                          {onRequestGoogleSignIn && (
+                          <span>Sign in to your Alpha Genesis account to authorize server Kraken calls and persist receipts.</span>
+                          {onRequestAlphaSignIn && (
                             <button
                               type="button"
-                              onClick={onRequestGoogleSignIn}
+                              onClick={onRequestAlphaSignIn}
                               className="rounded-md bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-500"
                             >
-                              Sign In with Google
+                              Create account / Sign in
                             </button>
                           )}
                         </div>
@@ -1416,7 +1416,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                           disabled={startingJob || !cashOutCompliance.approved || !stepUp2faConfirmed}
                           onClick={() => void handleStartLiveCashOut()}
                           className={`flex-1 rounded-lg px-4 py-2.5 font-semibold text-white min-h-[42px] ${
-                            krakenLiveArmed && firebaseUser && !isQuoteExpired && cashOutCompliance.approved && stepUp2faConfirmed
+                            krakenLiveArmed && alphaUser && !isQuoteExpired && cashOutCompliance.approved && stepUp2faConfirmed
                               ? 'bg-emerald-600 hover:bg-emerald-500'
                               : 'bg-slate-600 hover:bg-slate-500'
                           } disabled:opacity-50 disabled:cursor-not-allowed`}
@@ -1431,8 +1431,8 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                                   ? 'Confirm Step-Up 2FA Above First'
                                   : !krakenPrereqsMet
                                     ? 'Add Kraken Keys in Render First'
-                                    : !firebaseUser
-                                      ? 'Sign In with Google First'
+                                    : !alphaUser
+                                      ? 'Sign In to Alpha Genesis First'
                                       : !gates.liveEnabledByOwner
                                         ? 'Enable Owner Live Switch First'
                                         : 'Confirm & Get Kraken Deposit Address'}
