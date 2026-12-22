@@ -52,6 +52,7 @@ import { AlphaAccountPanel } from './components/AlphaAccountPanel';
 import { IlpRouterWorkspace } from './components/IlpRouterWorkspace';
 import { InterledgerZoneScreen } from './components/InterledgerZoneScreen';
 import { OpsDoctorScreen } from './components/OpsDoctorScreen';
+import { SiOrchestrationPanel } from './components/SiOrchestrationPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SecurityAudit } from './components/SecurityAudit';
@@ -227,6 +228,7 @@ type RuntimeLayer =
   | 'wallet'
   | 'cash_out_invest'
   | 'ops_doctor'
+  | 'si_agents'
   | 'stocks'
   | 'bots'
   | 'agw_wrap'
@@ -1801,6 +1803,8 @@ export default function App() {
         ? [{ id: 'vault', label: 'Multi-Chain HD Wallet', icon: Wallet }]
         : layer === 'ops_doctor'
           ? [{ id: 'vault', label: 'App Doctor (Ops AI)', icon: Stethoscope }]
+          : layer === 'si_agents'
+            ? [{ id: 'vault', label: 'SI Agent Orchestration', icon: Bot }]
           : layer === 'stocks'
             ? [{ id: 'vault', label: 'Stocks & Indices (Paper)', icon: LineChartIcon }]
             : layer === 'bots'
@@ -1850,6 +1854,8 @@ export default function App() {
           ? 'Cash Out & Invest'
           : layer === 'ops_doctor'
             ? 'App Doctor (Ops AI)'
+            : layer === 'si_agents'
+              ? 'SI Agent Orchestration'
             : layer === 'stocks'
               ? 'Stock Market (Paper)'
               : layer === 'bots'
@@ -1994,6 +2000,7 @@ export default function App() {
     'stocks',
     'agw_wrap',
     'ops_doctor',
+    'si_agents',
     'diagnostics',
     'crypto',
     'substrate',
@@ -2410,6 +2417,7 @@ export default function App() {
     { id: 'stocks', label: 'Stock Market (Paper)' },
     { id: 'agw_wrap', label: 'AGW Wrap Vault' },
     { id: 'ops_doctor', label: 'App Doctor (Ops AI)' },
+    { id: 'si_agents', label: 'SI Agent Orchestration' },
     { id: 'diagnostics', label: 'Diagnostics & Status' },
     { id: 'crypto', label: 'Crypto App Suite' },
     { id: 'substrate', label: 'Substrate FRAME Pallet' },
@@ -3575,6 +3583,14 @@ export default function App() {
                   }));
                 }
               }}
+            />
+          )}
+
+          {/* SI AGENT ORCHESTRATION (owner/control only) */}
+          {layer === 'si_agents' && (
+            <SiOrchestrationPanel
+              alphaUser={alphaUser}
+              onOpenAccount={() => setAccountPanelOpen(true)}
             />
           )}
 

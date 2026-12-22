@@ -90,6 +90,17 @@ Envelope construction and verification, including:
   cookies. Never commit a database URL or session secret.
 - Run `npm run lint` (`tsc --noEmit`) before opening a pull request.
 
+### SI agent orchestration (`/api/agents/*`)
+
+- `ALPHA_SECRET_KEY` (orchestration) + `OWNER_API_TOKEN` (owner control) are
+  timing-safe-checked server-side headers; running an agent requires the
+  owner session or BOTH control keys. `VITE_ALPHA_PUBLISHABLE_KEY` is a
+  public app ID and must never grant control. `ALPHA_AI_API_KEY` is the
+  agents' brain (server-only).
+- Agents propose only: paper mode, owner approval, kill switch
+  (`SI_KILL_SWITCH`), rate limits, and an audit log. They must never execute
+  live trades, transfers, or cash-outs.
+
 ## Disclosure
 
 Please allow a reasonable period to release a fix before any public

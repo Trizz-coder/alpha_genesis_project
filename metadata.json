@@ -1,6 +1,6 @@
 {
-  "name": "Alpha Genesis Wrapper Studio",
-  "description": "Interactive EVM vault workbench, state inspector, and security analyzer for the AlphaGenesisWrapper ERC-20 multi-asset wrapper contract.",
+  "name": "Alpha Genesis",
+  "description": "Alpha Genesis Crypto & Protocol Suite — paper trading, Alpha AI Brain (open model), SI agent orchestration, and Alpha Genesis accounts. Owner: Travis Bartlett, Northwave Automation.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_ALPHA_AI_BRAIN"]
 }

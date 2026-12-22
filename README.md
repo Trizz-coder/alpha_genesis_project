@@ -11,7 +11,7 @@ cryptocurrency and trading platform built with **Vite**, **TypeScript**,
 * **Server:** Express (`server.ts`) run through `tsx` in development —
   handles AI and privileged operations that must not reach the browser
 * **Environment Setup:** Configured via `.env.example` (including
-  `GEMINI_API_KEY` for AI features and RPC/endpoint settings)
+  `ALPHA_AI_API_KEY` for the Alpha AI Brain, `DATABASE_URL` for accounts, and RPC/endpoint settings)
 * **Core Assets:** Multi-asset architecture focused on **BTC**, **ETH**, and
   **AGW**
 * **Build tooling:** wasm and top-level-await plugins, node polyfills for
@@ -23,7 +23,7 @@ cryptocurrency and trading platform built with **Vite**, **TypeScript**,
    `npm install`
 2. Configure environment variables:
    `cp .env.example .env`
-   Then fill in `GEMINI_API_KEY` and your RPC endpoints.
+   Then fill in `ALPHA_AI_API_KEY`, `DATABASE_URL`, and your RPC endpoints. In production these live ONLY in Render Dashboard > alpha-genesis-env Environment Group.
 3. Start the development server:
    `npm run dev`
 4. Build for production:
@@ -60,10 +60,16 @@ Cryptographic primitives come from `@noble/curves`, `@noble/hashes`, and
 
 ## Security Notes
 
-* The Gemini API key is used server-side only. Anything calling
-  `@google/genai` belongs in `server.ts`, never in a client component.
-* `firebase-admin` is server-side. It must not be imported into the browser
-  bundle.
+* The Alpha AI Brain key (`ALPHA_AI_API_KEY`, open model via OpenRouter) is
+  server-side only — never in a client component or chat.
+* Accounts are Alpha Genesis accounts in PostgreSQL (`DATABASE_URL`);
+  passwords are scrypt-hashed, sessions are HMAC-signed httpOnly cookies.
+  No Firebase / Google sign-in.
+* SI agent orchestration key roles: `ALPHA_SECRET_KEY` (orchestration) and
+  `OWNER_API_TOKEN` (owner control) guard `/api/agents/*` server-side;
+  `VITE_ALPHA_PUBLISHABLE_KEY` is a public app ID with no control power;
+  `ALPHA_AI_API_KEY` is the agents' brain. Agents propose only (paper mode,
+  owner approval, kill switch) and never execute live trades or transfers.
 * Private key material (`@noble/*`, `bitcoinjs-lib`) is handled in the client
   for signing — review carefully before any real funds are in scope.
 

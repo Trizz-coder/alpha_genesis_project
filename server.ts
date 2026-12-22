@@ -17,6 +17,7 @@ import {
   registerAlphaAuthRoutes,
   sessionFromRequest,
 } from './server/alphaAuth.ts';
+import { registerSiAgentRoutes, siKeysStatus } from './server/siAgents.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
 import { AlphaGenesisIlpRouter } from './ilp/alphaGenesisIlpRouter.ts';
@@ -1460,8 +1461,20 @@ async function startServer() {
       tradingKeysConfigured: alphaSecretKeyConfigured && ownerApiTokenConfigured,
       accountsDatabaseConfigured: accountsDatabaseConfigured(),
       accountsConfigured: accountsConfigured(),
+      si: siKeysStatus(),
       secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     });
+  });
+
+  // SI agent orchestration: control keys guard agent routes, ALPHA_AI_API_KEY
+  // is the brain. Agents propose only (paper), owner approval + kill switch.
+  registerSiAgentRoutes(app, {
+    sessionFromRequest,
+    brainConfigured: () => Boolean(alphaAiConfig().apiKey),
+    brainModel: () => alphaAiConfig().model,
+    persona: alphaAiPersona,
+    sevenAlgorithmsContext: SEVEN_ALGORITHMS_CONTEXT,
+    chatCompletion: alphaAiChatCompletion,
   });
 
   const aiAnalyzeRouter = express.Router();
@@ -2323,7 +2336,7 @@ async function startServer() {
             price: null, previousClose: null, change: null, changePct: null,
             currency: item.symbol === '^GSPTSE' ? 'CAD' : 'USD',
             marketState: 'UNAVAILABLE', fetchedAt, live: false, available: false,
-            source: 'Yahoo Finance (delayed/indicative)', live: false, delayed: true, error: resChart.error,
+            source: 'Yahoo Finance (delayed/indicative)', delayed: true, error: resChart.error,
           };
         }
         const meta = resChart.result.meta || {};
@@ -2349,7 +2362,7 @@ async function startServer() {
           currency: meta.currency || (item.symbol === '^GSPTSE' ? 'CAD' : 'USD'),
           marketState: meta.marketState || 'REGULAR',
           fetchedAt: quoteTs, live: false, available: price !== null,
-          source: 'Yahoo Finance (delayed/indicative)', live: false, delayed: true,
+          source: 'Yahoo Finance (delayed/indicative)', delayed: true,
         };
       })
     );
@@ -4380,7 +4393,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
     const staticRequestLimits = new Map<string, { count: number; resetAt: number }>();
     app.use((req, res, next) => {
       const now = Date.now();
-      const key = req.ip;
+      const key = req.ip || 'unknown';
       let limit = staticRequestLimits.get(key);
 
       if (!limit || limit.resetAt <= now) {

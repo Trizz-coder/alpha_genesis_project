@@ -20,8 +20,8 @@
 // ARCHITECTURE — WHERE EACH PART RUNS:
 // - Quotes (public Kraken prices) run anywhere, including the phone.
 // - Kraken private calls (balances, orders, withdrawals) run ONLY on the
-//   server (AI Studio server routes or the Render backend). The API secret
-//   lives in AI Studio Settings > Secrets / server env vars. It must never
+//   server (the Render backend). The API secret
+//   lives in Render Dashboard > alpha-genesis-env Environment Group. It must never
 //   be in the app bundle, never in chat, never in a screenshot.
 // - The wallet send runs on the owner's device through
 //   Alpha-Genesis-Wallet-Signing.ts. This module hands the device an exact
@@ -368,7 +368,7 @@ export class KrakenClient {
 
   constructor(keys: KrakenKeys, fetchFn: typeof fetch = fetch) {
     if (!keys.apiKey || !keys.apiSecret) {
-      throw new Error('Kraken API keys are not configured. Add them in AI Studio Settings > Secrets (server-side) first.');
+      throw new Error('Kraken API keys are not configured. Add them in Render Dashboard > alpha-genesis-env Environment Group (server-side) first.');
     }
     this.keys = keys;
     this.fetchFn = fetchFn;
