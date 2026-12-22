@@ -19,6 +19,7 @@ import {
 } from './server/alphaAuth.ts';
 import { registerSiAgentRoutes, siKeysStatus } from './server/siAgents.ts';
 import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
+import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
 import { AlphaGenesisIlpRouter } from './ilp/alphaGenesisIlpRouter.ts';
@@ -43,6 +44,7 @@ import {
 import {
   ALPHA_GENESIS_ZONE_INFO,
   deriveZoneHopAddressFromMnemonic,
+  isValidAlphaZoneAddress,
   loadServerZoneHopConfig,
   probeTendermintRpcStatus,
   queryZoneAccountBalance,
@@ -193,7 +195,7 @@ async function alphaAiChatCompletion(params: {
   const cfg = alphaAiConfig();
   if (!cfg.apiKey) throw new AlphaAiHttpError(503, ALPHA_AI_NOT_CONFIGURED);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 45_000);
+  const timer = setTimeout(() => ctrl.abort(), 60_000);
   try {
     const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: 'POST',
@@ -238,12 +240,6 @@ async function alphaAiChatCompletion(params: {
     };
   } catch (err) {
     if (err instanceof AlphaAiHttpError) throw err;
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new AlphaAiHttpError(
-        504,
-        'AI Brain model timed out after 45s (the free model can be slow or rate-limited). Wait a few seconds and try again.',
-      );
-    }
     throw new AlphaAiHttpError(502, err instanceof Error ? err.message : 'Alpha AI Brain request failed.');
   } finally {
     clearTimeout(timer);
@@ -1317,47 +1313,67 @@ async function startServer() {
   });
 
   // Alpha Genesis Zone Chain Info, RPC Probe, Balance & IBC Hop Routes
-  app.get('/api/zone/status', async (_req, res) => {
+  async function zoneStepsContext() {
     const serverHop = loadServerZoneHopConfig();
     const mnemonic = process.env.ALPHA_ZONE_MNEMONIC?.trim() || '';
-    let hopZoneAddress: string | null = null;
-    if (mnemonic) {
-      try {
-        hopZoneAddress = await deriveZoneHopAddressFromMnemonic(mnemonic, serverHop.addressPrefix);
-      } catch {
-        hopZoneAddress = null;
-      }
+    let derived: string | null = null;
+    if (mnemonic && mnemonicWordCountOk(mnemonic)) {
+      try { derived = await deriveZoneHopAddressFromMnemonic(mnemonic, serverHop.addressPrefix); } catch { derived = null; }
     }
-
-    const [zoneRpcStatus, counterpartyRpcStatus] = await Promise.all([
+    const envHop = process.env.ALPHA_ZONE_HOP_ADDRESS?.trim() || '';
+    const hopAddress = derived || (isValidAlphaZoneAddress(envHop) ? envHop : null);
+    const publicRpcUrl = process.env.ALPHA_ZONE_PUBLIC_RPC_URL?.trim() ||
+      (isPublicHttpsRpc(serverHop.rpcUrl) ? serverHop.rpcUrl : null);
+    const [zoneRpcStatus, counterpartyRpcStatus, publicRpcStatus] = await Promise.all([
       probeTendermintRpcStatus(serverHop.rpcUrl),
       probeTendermintRpcStatus(serverHop.counterpartyRpcUrl),
+      publicRpcUrl && publicRpcUrl !== serverHop.rpcUrl
+        ? probeTendermintRpcStatus(publicRpcUrl) : Promise.resolve(null),
     ]);
+    const publicLive = publicRpcUrl === serverHop.rpcUrl ? zoneRpcStatus.live : Boolean(publicRpcStatus?.live);
+    let balanceChecked = false; let balanceAmount: string | null = null;
+    if (hopAddress && zoneRpcStatus.live) {
+      const bal = await queryZoneAccountBalance(serverHop.rpcUrl, hopAddress, serverHop.denom);
+      if (bal.ok) { balanceChecked = true; balanceAmount = bal.amount; }
+    }
+    const minBalance = /^\d+$/.test(process.env.ALPHA_ZONE_MIN_HOP_BALANCE?.trim() || '')
+      ? process.env.ALPHA_ZONE_MIN_HOP_BALANCE!.trim() : '1000';
+    const input: ZoneStepsInput = {
+      hopAddress, hopAddressValid: Boolean(hopAddress),
+      mnemonicConfigured: Boolean(mnemonic), mnemonicValid: Boolean(derived),
+      counterpartyAddressConfigured: Boolean(serverHop.counterpartyAddress),
+      counterpartyAddressValid: isValidAlphaZoneAddress(serverHop.counterpartyAddress),
+      rpcConfigured: Boolean(process.env.ALPHA_ZONE_RPC_URL?.trim()),
+      rpcUrlValid: validateRpcTunnelUrl(serverHop.rpcUrl).valid,
+      rpcLive: zoneRpcStatus.live, rpcNetwork: zoneRpcStatus.network,
+      expectedChainId: serverHop.chainId, counterpartyRpcLive: counterpartyRpcStatus.live,
+      publicRpcConfigured: Boolean(publicRpcUrl), publicRpcUrl, publicRpcLive: publicLive,
+      balanceChecked, balanceAmount, minBalance, denom: serverHop.denom,
+      ibcTestTxHash: process.env.ALPHA_ZONE_IBC_TEST_TX_HASH?.trim() || null,
+    };
+    return { serverHop, mnemonic, hopAddress, zoneRpcStatus, counterpartyRpcStatus, publicRpcStatus, input, steps: buildZoneSteps(input) };
+  }
 
+  app.get('/api/zone/status', async (_req, res) => {
+    const ctx = await zoneStepsContext();
+    const { serverHop, input } = ctx;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      ok: true,
-      checkedAt: new Date().toISOString(),
-      networkConfig: alphaGenesisNetworkConfig,
-      chainInfo: ALPHA_GENESIS_ZONE_INFO,
-      hopConfig: {
-        rpcUrl: serverHop.rpcUrl,
-        chainId: serverHop.chainId,
-        channelId: serverHop.channelId,
-        denom: serverHop.denom,
-        addressPrefix: serverHop.addressPrefix,
-        counterpartyAddress: serverHop.counterpartyAddress,
-        counterpartyChainId: serverHop.counterpartyChainId,
-        counterpartyRpcUrl: serverHop.counterpartyRpcUrl,
-        ibcVoucherDenom: serverHop.ibcVoucherDenom,
-      },
-      hopSecrets: {
-        mnemonicConfigured: serverHop.mnemonicConfigured,
-        counterpartyAddressConfigured: Boolean(serverHop.counterpartyAddress),
-        hopZoneAddress,
-      },
-      zoneRpcStatus,
-      counterpartyRpcStatus,
+      ok: true, checkedAt: new Date().toISOString(),
+      networkConfig: alphaGenesisNetworkConfig, chainInfo: ALPHA_GENESIS_ZONE_INFO,
+      hopConfig: { rpcUrl: serverHop.rpcUrl, chainId: serverHop.chainId, channelId: serverHop.channelId,
+        denom: serverHop.denom, addressPrefix: serverHop.addressPrefix,
+        counterpartyAddress: serverHop.counterpartyAddress, counterpartyChainId: serverHop.counterpartyChainId,
+        counterpartyRpcUrl: serverHop.counterpartyRpcUrl, ibcVoucherDenom: serverHop.ibcVoucherDenom,
+        publicRpcUrl: input.publicRpcUrl },
+      hopSecrets: { mnemonicConfigured: input.mnemonicConfigured, mnemonicValid: input.mnemonicValid,
+        counterpartyAddressConfigured: input.counterpartyAddressConfigured,
+        counterpartyAddressValid: input.counterpartyAddressValid, hopZoneAddress: ctx.hopAddress },
+      hopWallet: { address: ctx.hopAddress, balanceChecked: input.balanceChecked,
+        balanceAmount: input.balanceAmount, minBalance: input.minBalance, denom: input.denom },
+      publicRpc: { configured: input.publicRpcConfigured, url: input.publicRpcUrl, live: input.publicRpcLive },
+      steps: ctx.steps,
+      zoneRpcStatus: ctx.zoneRpcStatus, counterpartyRpcStatus: ctx.counterpartyRpcStatus,
     });
   });
 
@@ -1469,7 +1485,34 @@ async function startServer() {
     res.json(result);
   });
 
+  function isZoneOwnerRequest(req: express.Request): boolean {
+    const session = sessionFromRequest(req);
+    if (session?.role === 'owner') return true;
+    const expected = process.env.OWNER_API_TOKEN?.trim() || '';
+    const given = String(req.headers['x-owner-api-token'] || '');
+    return Boolean(expected && given && given.length === expected.length &&
+      crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected)));
+  }
+
+  // Dry-run: validates Steps 5-8 readiness, sends nothing, needs no mnemonic use.
+  app.post('/api/zone/hop-packet/dry-run', async (req, res) => {
+    const ctx = await zoneStepsContext();
+    const body = (req.body || {}) as { amount?: unknown; counterpartyAddress?: unknown };
+    const amount = typeof body.amount === 'string' || typeof body.amount === 'number' ? String(body.amount) : '100';
+    const recipient = typeof body.counterpartyAddress === 'string' && body.counterpartyAddress.trim()
+      ? body.counterpartyAddress.trim() : ctx.serverHop.counterpartyAddress;
+    const blockers = dryRunBlockers(ctx.input, amount, isValidAlphaZoneAddress(recipient));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: blockers.length === 0, dryRun: true, executed: false, amount,
+      denom: ctx.serverHop.denom, channelId: ctx.serverHop.channelId,
+      fromAddress: ctx.hopAddress, toAddress: recipient || null, blockers, steps: ctx.steps });
+  });
+
   app.post('/api/zone/hop-packet', async (req, res) => {
+    if (!isZoneOwnerRequest(req)) {
+      res.status(401).json({ ok: false, error: 'Owner only: sign in as Travis (Owner) to broadcast the IBC packet test. Dry-run is available without sending.' });
+      return;
+    }
     const serverHop = loadServerZoneHopConfig();
     const mnemonic = process.env.ALPHA_ZONE_MNEMONIC?.trim() || '';
     if (!mnemonic) {
@@ -1491,6 +1534,9 @@ async function startServer() {
       typeof body.counterpartyAddress === 'string' && body.counterpartyAddress.trim()
         ? body.counterpartyAddress.trim()
         : serverHop.counterpartyAddress;
+    if (!/^\d+$/.test(amount) || BigInt(amount) <= 0n || BigInt(amount) > 10000n) {
+      res.status(400).json({ ok: false, error: 'Test amount must be 1-10000 stake.' }); return;
+    }
     const memo = typeof body.memo === 'string' ? body.memo.slice(0, 200) : undefined;
 
     const result = await sendZoneIbcHopPacket({
@@ -1716,89 +1762,28 @@ async function startServer() {
 
 
   async function withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
-    // One retry on a transient provider 503 only. A 429 from the free
-    // model is a rate limit — retrying instantly makes it worse, so it
-    // surfaces as JSON right away. Each model call is capped at 45s, so
-    // worst case here is ~90s, inside the client's 170s chat timeout.
-    try {
-      return await fn();
-    } catch (err) {
-      const { statusCode } = parseAlphaAiHttpError(err, '');
-      if (statusCode !== 503) throw err;
-      await new Promise((r) => setTimeout(r, 1200));
-      return fn();
+    const delays = [600, 1400];
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        lastErr = err;
+        const { statusCode } = parseAlphaAiHttpError(err, '');
+        if ((statusCode === 503 || statusCode === 429) && attempt < delays.length) {
+          await new Promise((r) => setTimeout(r, delays[attempt]));
+          continue;
+        }
+        throw err;
+      }
     }
+    throw lastErr;
   }
-
-  // Idempotent AI chat: the client sends one clientRequestId per user
-  // message and reuses it across retries (wake-up HTML, network reset,
-  // client timeout). A duplicate id returns the original JSON reply —
-  // waiting for it if still in flight — instead of re-running the model,
-  // re-burning daily allowance, or re-dispatching paper actions.
-  interface AiChatDedupeEntry {
-    expiresAt: number;
-    status: number;
-    body: unknown;
-    done: Promise<void>;
-    resolveDone: () => void;
-  }
-  const aiChatDedupe = new Map<string, AiChatDedupeEntry>();
 
   // Built-in App Brain: Multi-turn conversational chat across the entire platform
   const aiChatRouter = express.Router();
   aiChatRouter.post('/', async (req, res) => {
     try {
-      const rawClientRequestId = (req.body || {}).clientRequestId;
-      const clientRequestId =
-        typeof rawClientRequestId === 'string' && rawClientRequestId.trim()
-          ? rawClientRequestId.trim().slice(0, 128)
-          : '';
-      if (clientRequestId) {
-        const dedupeKey = `${req.ip || 'unknown'}:${clientRequestId}`;
-        const now = Date.now();
-        for (const [key, entry] of aiChatDedupe) {
-          if (entry.expiresAt <= now) aiChatDedupe.delete(key);
-        }
-        const existing = aiChatDedupe.get(dedupeKey);
-        if (existing) {
-          if (existing.body === undefined) {
-            await Promise.race([
-              existing.done,
-              new Promise((r) => setTimeout(r, 170_000)),
-            ]);
-          }
-          if (existing.body !== undefined) {
-            res.status(existing.status).type('application/json').json(existing.body);
-          } else {
-            res.status(503).type('application/json').json({
-              ok: false,
-              error: 'That brain message is still processing — wait a few seconds. It will not be double-sent.',
-            });
-          }
-          return;
-        }
-        let resolveDone: () => void = () => {};
-        const done = new Promise<void>((resolve) => { resolveDone = resolve; });
-        const entry: AiChatDedupeEntry = {
-          expiresAt: now + 10 * 60 * 1000,
-          status: 200,
-          body: undefined,
-          done,
-          resolveDone,
-        };
-        if (aiChatDedupe.size >= 500) {
-          const oldest = aiChatDedupe.keys().next().value;
-          if (oldest) aiChatDedupe.delete(oldest);
-        }
-        aiChatDedupe.set(dedupeKey, entry);
-        const originalJson = res.json.bind(res);
-        res.json = ((body: unknown) => {
-          entry.status = res.statusCode;
-          entry.body = body;
-          entry.resolveDone();
-          return originalJson(body as never);
-        }) as typeof res.json;
-      }
       if (!alphaAiConfig().apiKey) {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
@@ -4569,18 +4554,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
 
       next();
     });
-    app.use(express.static(distDir, {
-      setHeaders: (res, filePath) => {
-        // The app shell + service worker must never be HTTP-cached, or
-        // visitors keep running a stale bundle after a deploy (old retry
-        // behaviour included). Hashed /assets/* are immutable.
-        if (/\/(?:index\.html|sw\.js|registerSW\.js|manifest\.webmanifest)$/.test(filePath)) {
-          res.setHeader('Cache-Control', 'no-cache');
-        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        }
-      },
-    }));
+    app.use(express.static(distDir));
     app.use((req, res) => {
       if (req.path.startsWith('/api')) {
         res.status(404).type('application/json').json({
@@ -4589,7 +4563,6 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
         });
         return;
       }
-      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

@@ -48,9 +48,14 @@ interface ZoneStatusResponse {
   };
   hopSecrets?: {
     mnemonicConfigured: boolean;
+    mnemonicValid?: boolean;
     counterpartyAddressConfigured: boolean;
+    counterpartyAddressValid?: boolean;
     hopZoneAddress: string | null;
   };
+  hopWallet?: { address: string | null; balanceChecked: boolean; balanceAmount: string | null; minBalance: string; denom: string };
+  publicRpc?: { configured: boolean; url: string | null; live: boolean };
+  steps?: Array<{ step: number; title: string; status: string; detail: string; travisAction: string | null }>;
   zoneRpcStatus?: {
     rpcUrl: string;
     live: boolean;
@@ -429,6 +434,21 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
     } catch {
       // clipboard blocked
     }
+  };
+
+  const handleDryRunHop = async () => {
+    setTestingHop(true); setHopResult(null);
+    try {
+      const data = await fetchJson<{ ok?: boolean; blockers?: string[] }>('/api/zone/hop-packet/dry-run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: hopAmount, counterpartyAddress: hopRecipient }),
+      });
+      setHopResult({ ok: Boolean(data.ok), text: data.ok
+        ? 'Dry-run passed — nothing sent. Owner sign-in + Send broadcasts one capped test packet.'
+        : `Dry-run blockers (nothing sent): ${(data.blockers || []).join(' ')}` });
+    } catch (err) {
+      setHopResult({ ok: false, text: err instanceof Error ? err.message : 'Dry-run failed.' });
+    } finally { setTestingHop(false); }
   };
 
   const handleTestHopPacket = async (e: React.FormEvent) => {
@@ -1004,13 +1024,15 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                 Rollout Progress (Mainnet Last)
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {ALPHA_GENESIS_ZONE_INFO.roadmapSteps.map((st) => (
+                {(zoneStatus?.steps?.length ? [...ALPHA_GENESIS_ZONE_INFO.roadmapSteps.slice(0,4), ...zoneStatus.steps] : ALPHA_GENESIS_ZONE_INFO.roadmapSteps).map((st) => (
                   <div
                     key={st.step}
                     className={`flex items-start gap-1.5 rounded px-2 py-1 text-[11px] ${
                       st.status === 'done'
                         ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-                        : st.status === 'next'
+                        : st.status === 'ready'
+                          ? 'bg-sky-500/15 text-sky-900 dark:text-sky-200 font-semibold'
+                          : st.status === 'next' || st.status === 'blocked'
                           ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200 font-semibold'
                           : 'bg-slate-200/60 text-slate-600 dark:bg-slate-800/70 dark:text-slate-400'
                     }`}
@@ -1020,7 +1042,7 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                     ) : (
                       <span className="font-mono text-[10px] font-bold shrink-0 mt-0.5">#{st.step}</span>
                     )}
-                    <span>{st.title}</span>
+                    <span>{st.title}{'detail' in st && st.detail ? <span className="block font-normal opacity-80">{st.detail}{st.travisAction ? ` Travis: ${st.travisAction}` : ''}</span> : null}</span>
                   </div>
                 ))}
               </div>
@@ -1067,13 +1089,17 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                   />
                 </div>
               </div>
+              <button type="button" disabled={testingHop} onClick={() => void handleDryRunHop()}
+                className="w-full rounded-md border border-sky-500/40 px-3.5 py-2 text-xs font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:text-sky-300 dark:hover:bg-sky-950/40">
+                Dry-run packet test (sends nothing)
+              </button>
               <button
                 type="submit"
                 disabled={testingHop}
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-500"
               >
                 <Send className="h-3.5 w-3.5" />
-                {testingHop ? 'Broadcasting IBC Packet...' : `Send ${hopAmount || '0'} ${ALPHA_GENESIS_ZONE_INFO.denom} via ${ALPHA_GENESIS_ZONE_INFO.ibc.channelId}`}
+                {testingHop ? 'Working...' : `Owner only: Send ${hopAmount || '0'} ${ALPHA_GENESIS_ZONE_INFO.denom} via ${ALPHA_GENESIS_ZONE_INFO.ibc.channelId}`}
               </button>
               {hopResult && (
                 <div
