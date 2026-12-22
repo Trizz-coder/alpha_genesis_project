@@ -25,7 +25,12 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        // Registration is manual in src/main.tsx so we can force update
+        // checks (load/focus/visible/online/interval) with
+        // updateViaCache:'none' instead of relying on the injected
+        // registerSW.js, which left visitors on a stale bundle.
+        injectRegister: false,
+        // (icons/manifest precached via workbox.globPatterns below)
         manifest: {
           id: '/',
           name: 'Alpha Genesis Crypto & Protocol Suite',
@@ -61,17 +66,48 @@ export default defineConfig(() => {
         workbox: {
           // Take over immediately on deploy and drop old precaches, so
           // visitors don't keep running a stale bundle (with old retry
-          // behaviour) after frequent pushes.
+          // behaviour) after frequent pushes. Existing installs migrate:
+          // the new sw.js is served no-cache at the same URL, activates
+          // via skipWaiting/clientsClaim, and cleanupOutdatedCaches
+          // deletes the old ~9.7MB app precache.
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//],
+          // Precache ONLY PWA icons + manifest. index.html and JS/CSS
+          // are deliberately NOT precached: precaching the shell is
+          // what trapped visitors on an old bundle (old error wording
+          // surviving hard-refresh). The shell always comes from the
+          // network (server serves it no-cache; SPA fallback handles
+          // routes), so a deploy is visible on the next load.
+          // (the plugin itself adds manifest.webmanifest + the
+          // manifest icons to the precache; listing them here too
+          // would duplicate entries)
+          globPatterns: ['icon.svg', 'apple-touch-icon.png'],
+          // No offline navigation fallback to a cached index.html.
+          // (Explicit undefined overrides the plugin's index.html
+          // default.) Navigations are NetworkOnly below.
+          navigateFallback: undefined,
           runtimeCaching: [
             {
               urlPattern: ({ url }) => url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/'),
               handler: 'NetworkOnly',
+            },
+            {
+              // Page loads always hit the network for the fresh shell.
+              urlPattern: ({ request }) => request.mode === 'navigate',
+              handler: 'NetworkOnly',
+            },
+            {
+              // Content-hashed build assets are immutable by name, so
+              // runtime-caching them is safe and fast: a new deploy's
+              // fresh index.html references new hashes, never these.
+              urlPattern: ({ url }) => url.pathname.startsWith('/assets/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'alpha-genesis-hashed-assets',
+                expiration: { maxEntries: 120, maxAgeSeconds: 30 * 24 * 60 * 60 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
             },
           ],
         },

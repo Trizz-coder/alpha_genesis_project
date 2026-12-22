@@ -4554,7 +4554,30 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
 
       next();
     });
-    app.use(express.static(distDir));
+    // Cache policy that keeps deploys visible: the shell, service
+    // worker, and manifest are always revalidated (no-cache), so a
+    // browser/SW update check can never be served a stale copy from
+    // HTTP cache. Content-hashed /assets/* are immutable by name and
+    // cache for a year. Icons get a short cache.
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'manifest.webmanifest'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(png|svg|ico)$/i.test(base)) {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      }),
+    );
     app.use((req, res) => {
       if (req.path.startsWith('/api')) {
         res.status(404).type('application/json').json({
@@ -4563,6 +4586,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
         });
         return;
       }
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
