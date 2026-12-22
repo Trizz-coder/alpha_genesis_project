@@ -9,7 +9,10 @@ export interface StockQuoteItem {
   currency: string;
   marketState: string;
   fetchedAt: string;
+  /** True only for real-time (IBKR) quotes; Yahoo delayed quotes are live=false. */
   live: boolean;
+  /** True when a usable price is present, regardless of live/delayed. */
+  available?: boolean;
   source?: string;
   delayed?: boolean;
   error?: string;

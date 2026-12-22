@@ -618,7 +618,7 @@ export default function App() {
     );
     const stockPriceBySym = new Map<string, number>(
       stocksQuotes
-        .filter((q) => q.live && typeof q.price === 'number')
+        .filter((q) => (q.available ?? q.price !== null) && typeof q.price === 'number')
         .map((q) => [q.symbol, q.price as number])
     );
 
@@ -792,9 +792,9 @@ export default function App() {
         if (Array.isArray(data.quotes)) {
           setStocksQuotes(data.quotes);
           setStocksFetchedAt(data.fetchedAt || new Date().toISOString());
-          const failed = data.quotes.filter((q) => !q.live);
+          const failed = data.quotes.filter((q) => !(q.available ?? q.price !== null));
           if (failed.length === data.quotes.length && data.quotes.length > 0) {
-            const msg = failed[0].error || 'Yahoo Finance stock quote feed returned no live symbols.';
+            const msg = failed[0].error || 'Yahoo Finance stock quote feed returned no symbols.';
             setStocksError(msg);
             recordError('Stocks Feed', msg);
           } else {
@@ -1906,7 +1906,7 @@ export default function App() {
     marketSource,
     streamStatus,
     walletConnected: Boolean(activeIdentityAddress),
-    stocksLiveCount: stocksQuotes.filter((q) => q.live).length,
+    stocksLiveCount: stocksQuotes.filter((q) => q.available ?? q.price !== null).length,
     stocksTotalCount: stocksQuotes.length,
     stocksError,
     botsEnabledCount:
@@ -1960,12 +1960,12 @@ export default function App() {
       agwSupply: agwVaultState.agwSupply,
       verifiedRealReserves: agwVaultState.verifiedRealReserves,
     },
-    stocksLiveCount: stocksQuotes.filter((q) => q.live).length,
+    stocksLiveCount: stocksQuotes.filter((q) => q.available ?? q.price !== null).length,
     stocksPaperCashUsd: stocksPaperState.paperCashUsd,
     stocksPaperHoldings: stocksPaperState.holdings,
     stocksLiveQuotes: stocksQuotes
-      .filter((q) => q.live)
-      .map((q) => ({ symbol: q.symbol, kind: q.kind, price: q.price, changePct: q.changePct })),
+      .filter((q) => q.available ?? q.price !== null)
+      .map((q) => ({ symbol: q.symbol, kind: q.kind, price: q.price, changePct: q.changePct, live: q.live, delayed: q.delayed, source: q.source })),
     recentErrorsCount: errorLog.length,
     protocolState: {
       btcCustodyAddress: agwVaultState.btcCustodyAddress || connectedWalletAddresses?.bitcoin?.address || null,
@@ -2434,7 +2434,7 @@ export default function App() {
         currentPrice: m.priceUsd,
       })),
       ...stocksQuotes
-        .filter((q) => q.live && typeof q.price === 'number')
+        .filter((q) => (q.available ?? q.price !== null) && typeof q.price === 'number')
         .map((q) => ({ symbol: q.symbol, kind: 'stock' as const, currentPrice: q.price as number })),
     ],
     [effectiveMarkets, stocksQuotes]
@@ -3611,7 +3611,7 @@ export default function App() {
               chainId={chainId}
               botsState={botsState}
               stocksStatus={{
-                liveCount: stocksQuotes.filter((q) => q.live).length,
+                liveCount: stocksQuotes.filter((q) => q.available ?? q.price !== null).length,
                 totalCount: stocksQuotes.length,
                 lastFetchedAt: stocksFetchedAt,
                 error: stocksError,

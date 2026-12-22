@@ -543,7 +543,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
   const equities = useMemo(() => allQuotes.filter((q) => q.kind === 'equity'), [allQuotes]);
 
   const movers = useMemo(() => {
-    const valid = equities.filter((q) => typeof q.changePct === 'number' && q.live);
+    const valid = equities.filter((q) => typeof q.changePct === 'number' && (q.available ?? q.price !== null));
     const gainers = [...valid].sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0)).slice(0, 3);
     const losers = [...valid].sort((a, b) => (a.changePct ?? 0) - (b.changePct ?? 0)).slice(0, 3);
     return { gainers, losers };
@@ -563,8 +563,8 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
 
   const handlePaperSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedQuote || !selectedQuote.live || selectedQuote.price === null) {
-      setPaperNotice({ ok: false, text: `Cannot place Paper trade: no live quote available for ${selectedSymbol}.` });
+    if (!selectedQuote || !(selectedQuote.available ?? selectedQuote.price !== null) || selectedQuote.price === null) {
+      setPaperNotice({ ok: false, text: `Cannot place Paper trade: no quote available for ${selectedSymbol}.` });
       return;
     }
     if (selectedQuote.kind === 'index') {
@@ -1044,9 +1044,9 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
             >
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-slate-900 dark:text-slate-100">{idx.label}</span>
-                <span className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${idx.live ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                <span className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${(idx.available ?? idx.price !== null) ? 'text-slate-600 dark:text-slate-300' : 'text-amber-700 dark:text-amber-400'}`}>
                   {idx.live && <span className="live-glow-dot" aria-hidden="true" />}
-                  {idx.live ? 'Live' : 'Error'}
+                  {idx.live ? 'Live' : (idx.available ?? idx.price !== null) ? 'Delayed' : 'Error'}
                 </span>
               </div>
               <div className="mt-2 font-mono text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -1076,7 +1076,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
                 </h3>
                 <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
                   {selectedQuote?.live && <span className="live-glow-dot" aria-hidden="true" />}
-                  {selectedQuote?.live ? 'Live' : 'Offline'}
+                  {selectedQuote?.live ? 'Live' : (selectedQuote?.available ?? selectedQuote?.price != null) ? 'Delayed' : 'Offline'}
                 </span>
               </div>
               <div className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1416,7 +1416,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
                         {eq.changePct !== null ? `${up ? '+' : ''}${eq.changePct.toFixed(2)}%` : '—'}
                       </td>
                       <td className="px-5 py-3 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        {eq.live ? 'Live · ' : 'Error · '}
+                        {eq.live ? 'Live · ' : (eq.available ?? eq.price !== null) ? 'Delayed · ' : 'Error · '}
                         {new Date(eq.fetchedAt).toLocaleTimeString('en-US', { hour12: false })}
                       </td>
                     </tr>

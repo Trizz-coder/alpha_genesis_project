@@ -779,7 +779,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
   const stockOptions = useMemo(() => {
     const liveBySym = new Map(
       stockQuotes
-        .filter((q) => q.kind === 'equity' && q.live && typeof q.price === 'number' && q.price > 0)
+        .filter((q) => q.kind === 'equity' && (q.available ?? q.price !== null) && typeof q.price === 'number' && q.price > 0)
         .map((q) => [q.symbol, q])
     );
 

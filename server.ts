@@ -2183,7 +2183,10 @@ async function startServer() {
     currency: string;
     marketState: string;
     fetchedAt: string;
+    /** True only for real-time (IBKR) quotes. Yahoo quotes are delayed: live=false. */
     live: boolean;
+    /** True when a usable price is present, regardless of live/delayed. */
+    available: boolean;
     source?: string;
     delayed?: boolean;
     error?: string;
@@ -2305,6 +2308,7 @@ async function startServer() {
         quotes: stockQuotesCache.quotes,
         cached: true,
         source: 'Yahoo Finance (delayed/indicative)',
+        live: false,
         delayed: true,
         marketStatus: usMarketStatus(),
       });
@@ -2320,8 +2324,8 @@ async function startServer() {
             symbol: item.symbol, label: item.label, kind: item.kind,
             price: null, previousClose: null, change: null, changePct: null,
             currency: item.symbol === '^GSPTSE' ? 'CAD' : 'USD',
-            marketState: 'UNAVAILABLE', fetchedAt, live: false,
-            source: 'Yahoo Finance', delayed: true, error: resChart.error,
+            marketState: 'UNAVAILABLE', fetchedAt, live: false, available: false,
+            source: 'Yahoo Finance (delayed/indicative)', live: false, delayed: true, error: resChart.error,
           };
         }
         const meta = resChart.result.meta || {};
@@ -2346,8 +2350,8 @@ async function startServer() {
           price, previousClose: prev, change, changePct,
           currency: meta.currency || (item.symbol === '^GSPTSE' ? 'CAD' : 'USD'),
           marketState: meta.marketState || 'REGULAR',
-          fetchedAt: quoteTs, live: price !== null,
-          source: 'Yahoo Finance', delayed: true,
+          fetchedAt: quoteTs, live: false, available: price !== null,
+          source: 'Yahoo Finance (delayed/indicative)', live: false, delayed: true,
         };
       })
     );
@@ -2355,7 +2359,7 @@ async function startServer() {
     stockQuotesCache = { fetchedAtMs: now, fetchedAt, quotes, cacheKey };
     res.json({
       fetchedAt, quotes, cached: false,
-      source: 'Yahoo Finance (delayed/indicative)', delayed: true,
+      source: 'Yahoo Finance (delayed/indicative)', live: false, delayed: true,
       marketStatus: usMarketStatus(),
     });
   });
@@ -2794,132 +2798,126 @@ async function startServer() {
   });
 
   // Live Market News Headlines (CryptoCompare public news + Yahoo Finance RSS fallback)
-  let newsCache: {
-    fetchedAtMs: number;
-    fetchedAt: string;
-    source: string;
-    items: Array<{
-      id: string;
-      title: string;
-      source: string;
-      url: string;
-      publishedAt: string;
-      category: string;
-    }>;
-    error?: string;
-  } | null = null;
-  serverCacheResetters.push(() => {
-    newsCache = null;
-  });
+  // Cache policy: 5 min fresh, then stale-while-revalidate up to 30 min. Upstream
+  // refreshes are deduped (one in-flight) and rate-limit backoff serves stale
+  // headlines instead of erroring, so widget mounts/refresh clicks cannot 429 us.
+  interface NewsItem { id: string; title: string; source: string; url: string; publishedAt: string; category: string }
+  interface NewsPayload {
+    fetchedAtMs: number; fetchedAt: string; source: string; items: NewsItem[];
+    cached?: boolean; stale?: boolean; warning?: string; error?: string;
+  }
+  const NEWS_FRESH_MS = 5 * 60_000;
+  const NEWS_STALE_MS = 30 * 60_000;
+  const NEWS_FORCE_MIN_INTERVAL_MS = 60_000;
+  let newsCache: NewsPayload | null = null;
+  let newsInFlight: Promise<NewsPayload> | null = null;
+  let newsBackoffUntilMs = 0;
+  serverCacheResetters.push(() => { newsCache = null; newsBackoffUntilMs = 0; });
+
+  async function fetchNewsUpstream(): Promise<NewsPayload> {
+    const errors: string[] = [];
+    let rateLimited = false;
+    const fetchCrypto = async (): Promise<NewsItem[]> => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        const resp = await fetch('https://min-api.cryptocompare.com/data/v2/news/?lang=EN', {
+          signal: ctrl.signal,
+          headers: { Accept: 'application/json', 'User-Agent': 'AlphaGenesis/1.0' },
+        });
+        if (resp.status === 429) rateLimited = true;
+        if (!resp.ok) { errors.push(`Crypto news HTTP ${resp.status}`); return []; }
+        const json = (await resp.json()) as { Data?: Array<{ id?: string|number; title?: string; source_info?: { name?: string }; source?: string; url?: string; published_on?: number; categories?: string }> };
+        return (json.Data || []).slice(0, 8).filter((r) => r.title && r.url).map((r, i) => ({
+          id: `cc-${r.id || i}`, title: r.title as string,
+          source: r.source_info?.name || r.source || 'Crypto News', url: r.url as string,
+          publishedAt: r.published_on ? new Date(r.published_on * 1000).toISOString() : new Date().toISOString(),
+          category: (r.categories || 'Crypto').split('|')[0] || 'Crypto',
+        }));
+      } catch (err) { errors.push(err instanceof Error ? err.message : 'Crypto news unavailable'); return []; }
+      finally { clearTimeout(timer); }
+    };
+    const fetchYahooRss = async (): Promise<NewsItem[]> => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        const resp = await fetch('https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,AAPL,NVDA,BTC-USD&region=US&lang=en-US', {
+          signal: ctrl.signal,
+          headers: { Accept: 'application/rss+xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; AlphaGenesis/1.0)' },
+        });
+        if (resp.status === 429) rateLimited = true;
+        if (!resp.ok) { errors.push(`Yahoo RSS HTTP ${resp.status}`); return []; }
+        const xml = await resp.text();
+        const out: NewsItem[] = [];
+        for (const rawItem of (xml.match(/<item>([\s\S]*?)<\/item>/g) || []).slice(0, 6)) {
+          const titleMatch = rawItem.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>|<title>([\s\S]*?)<\/title>/);
+          const linkMatch = rawItem.match(/<link>([\s\S]*?)<\/link>/);
+          const pubMatch = rawItem.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
+          const title = (titleMatch?.[1] || titleMatch?.[2] || '').replace(/&amp;/g, '&').replace(/&apos;/g, "'").trim();
+          const link = (linkMatch?.[1] || '').trim();
+          if (title && link) out.push({ id: `yf-${out.length}`, title, source: 'Yahoo Finance', url: link,
+            publishedAt: pubMatch?.[1] ? new Date(pubMatch[1]).toISOString() : new Date().toISOString(), category: 'Equities & Macro' });
+        }
+        return out;
+      } catch (err) { errors.push(err instanceof Error ? err.message : 'Stocks news unavailable'); return []; }
+      finally { clearTimeout(timer); }
+    };
+    const [crypto, yahoo] = await Promise.all([fetchCrypto(), fetchYahooRss()]);
+    const items = [...crypto, ...yahoo].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 12);
+    if (rateLimited) newsBackoffUntilMs = Date.now() + 5 * 60_000;
+    const now = Date.now();
+    return {
+      fetchedAtMs: now, fetchedAt: new Date(now).toISOString(),
+      source: items.length > 0 ? 'live-feeds' : 'unavailable', items,
+      ...(items.length === 0 && errors.length > 0 ? { error: errors.join(' · ') } : {}),
+      ...(items.length > 0 && errors.length > 0 ? { warning: errors.join(' · ') } : {}),
+    };
+  }
+
+  function refreshNews(): Promise<NewsPayload> {
+    if (!newsInFlight) {
+      newsInFlight = fetchNewsUpstream()
+        .then((payload) => {
+          // Never overwrite good headlines with an empty/failed refresh.
+          if (payload.items.length > 0) newsCache = payload;
+          return payload;
+        })
+        .finally(() => { newsInFlight = null; });
+    }
+    return newsInFlight;
+  }
 
   app.get('/api/news', async (req, res) => {
     const force = req.query.force === '1';
     const now = Date.now();
-    if (!force && newsCache && now - newsCache.fetchedAtMs < 120_000 && newsCache.items.length > 0) {
-      res.json(newsCache);
+    const age = newsCache ? now - newsCache.fetchedAtMs : Infinity;
+    const hasCache = Boolean(newsCache && newsCache.items.length > 0);
+    // Fresh cache: serve immediately. Force only bypasses after 60s so refresh
+    // clicks / multiple widget mounts cannot hammer upstream into a 429.
+    if (hasCache && age < NEWS_FRESH_MS && (!force || age < NEWS_FORCE_MIN_INTERVAL_MS)) {
+      res.json({ ...newsCache, cached: true, stale: false });
       return;
     }
-
-    const items: Array<{
-      id: string;
-      title: string;
-      source: string;
-      url: string;
-      publishedAt: string;
-      category: string;
-    }> = [];
-    const errors: string[] = [];
-
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4500);
-      const ccResp = await fetch('https://min-api.cryptocompare.com/data/v2/news/?lang=EN', {
-        signal: ctrl.signal,
-        headers: { Accept: 'application/json', 'User-Agent': 'AlphaGenesisStudio/1.0' },
-      });
-      clearTimeout(timer);
-      if (ccResp.ok) {
-        const ccJson = (await ccResp.json()) as {
-          Data?: Array<{
-            id?: string | number;
-            title?: string;
-            source_info?: { name?: string };
-            source?: string;
-            url?: string;
-            published_on?: number;
-            categories?: string;
-          }>;
-        };
-        for (const row of (ccJson.Data || []).slice(0, 8)) {
-          if (row.title && row.url) {
-            items.push({
-              id: `cc-${row.id || items.length}`,
-              title: row.title,
-              source: row.source_info?.name || row.source || 'Crypto News',
-              url: row.url,
-              publishedAt: row.published_on
-                ? new Date(row.published_on * 1000).toISOString()
-                : new Date().toISOString(),
-              category: (row.categories || 'Crypto').split('|')[0] || 'Crypto',
-            });
-          }
-        }
-      } else {
-        errors.push(`Crypto news HTTP ${ccResp.status}`);
-      }
-    } catch (err) {
-      errors.push(err instanceof Error ? err.message : 'Crypto news unavailable');
+    // Stale-while-revalidate (or upstream backoff): serve stale now, refresh behind.
+    if (hasCache && (age < NEWS_STALE_MS || now < newsBackoffUntilMs) && !force) {
+      void refreshNews().catch(() => undefined);
+      res.json({ ...newsCache, cached: true, stale: true });
+      return;
     }
-
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4500);
-      const rssResp = await fetch(
-        'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,AAPL,NVDA,BTC-USD&region=US&lang=en-US',
-        {
-          signal: ctrl.signal,
-          headers: { Accept: 'application/rss+xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; AlphaGenesis/1.0)' },
-        }
-      );
-      clearTimeout(timer);
-      if (rssResp.ok) {
-        const xml = await rssResp.text();
-        const itemMatches = xml.match(/<item>([\s\S]*?)<\/item>/g) || [];
-        for (const rawItem of itemMatches.slice(0, 6)) {
-          const titleMatch = rawItem.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>|<title>([\s\S]*?)<\/title>/);
-          const linkMatch = rawItem.match(/<link>([\s\S]*?)<\/link>/);
-          const pubMatch = rawItem.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
-          const rawTitle = (titleMatch?.[1] || titleMatch?.[2] || '').replace(/&amp;/g, '&').replace(/&apos;/g, "'").trim();
-          const rawLink = (linkMatch?.[1] || '').trim();
-          if (rawTitle && rawLink) {
-            items.push({
-              id: `yf-${items.length}`,
-              title: rawTitle,
-              source: 'Yahoo Finance',
-              url: rawLink,
-              publishedAt: pubMatch?.[1] ? new Date(pubMatch[1]).toISOString() : new Date().toISOString(),
-              category: 'Equities & Macro',
-            });
-          }
-        }
-      } else {
-        errors.push(`Yahoo RSS HTTP ${rssResp.status}`);
-      }
-    } catch (err) {
-      errors.push(err instanceof Error ? err.message : 'Stocks news unavailable');
+    if (now < newsBackoffUntilMs && hasCache) {
+      res.json({ ...newsCache, cached: true, stale: true, warning: 'News upstream rate-limited; showing last headlines.' });
+      return;
     }
-
-    items.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
-
-    const payload = {
-      fetchedAtMs: now,
-      fetchedAt: new Date().toISOString(),
-      source: items.length > 0 ? 'live-feeds' : 'unavailable',
-      items: items.slice(0, 12),
-      ...(errors.length > 0 && items.length === 0 ? { error: errors.join(' · ') } : {}),
-    };
-    newsCache = payload;
-    res.json(payload);
+    try {
+      const payload = await refreshNews();
+      if (payload.items.length > 0) { res.json({ ...payload, cached: false, stale: false }); return; }
+      if (hasCache) { res.json({ ...newsCache, cached: true, stale: true, warning: payload.error || 'News refresh failed; showing last headlines.' }); return; }
+      res.json({ ...payload, cached: false, stale: false });
+    } catch (err) {
+      if (hasCache) { res.json({ ...newsCache, cached: true, stale: true, warning: 'News refresh failed; showing last headlines.' }); return; }
+      res.json({ fetchedAtMs: now, fetchedAt: new Date(now).toISOString(), source: 'unavailable', items: [], cached: false, stale: false,
+        error: err instanceof Error ? err.message : 'News unavailable' });
+    }
   });
 
   async function runServerCodeAudit() {

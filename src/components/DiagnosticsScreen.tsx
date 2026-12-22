@@ -176,7 +176,7 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
             )}
           </div>
           <div className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Stocks: {stocksStatus.liveCount}/{stocksStatus.totalCount} Live
+            Stocks: {stocksStatus.liveCount}/{stocksStatus.totalCount} quotes (Yahoo delayed)
           </div>
           <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 font-mono">
             <div>Backend API: {serverHealthy === null ? 'Checking...' : serverHealthy ? 'Reachable' : 'Offline'}</div>
