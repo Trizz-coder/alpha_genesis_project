@@ -54,6 +54,7 @@ import { InterledgerZoneScreen } from './components/InterledgerZoneScreen';
 import { OpsDoctorScreen } from './components/OpsDoctorScreen';
 import { SiOrchestrationPanel } from './components/SiOrchestrationPanel';
 import { GrowthPanel } from './components/GrowthPanel';
+import { OwnerAnalyticsPanel } from './components/OwnerAnalyticsPanel';
 import { DemoPoolPanel } from './components/DemoPoolPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -232,6 +233,7 @@ type RuntimeLayer =
   | 'ops_doctor'
   | 'si_agents'
   | 'growth'
+  | 'analytics'
   | 'stocks'
   | 'bots'
   | 'agw_wrap'
@@ -1831,6 +1833,8 @@ export default function App() {
             ? [{ id: 'vault', label: 'SI Agent Orchestration', icon: Bot }]
             : layer === 'growth'
               ? [{ id: 'vault', label: 'Waitlist, Leaderboard & Premium', icon: Bot }]
+              : layer === 'analytics'
+                ? [{ id: 'vault', label: 'Owner Analytics', icon: LineChartIcon }]
           : layer === 'stocks'
             ? [{ id: 'vault', label: 'Stocks & Indices (Paper)', icon: LineChartIcon }]
             : layer === 'bots'
@@ -1884,6 +1888,8 @@ export default function App() {
               ? 'SI Agent Orchestration'
               : layer === 'growth'
                 ? 'Waitlist, Leaderboard & Premium'
+                : layer === 'analytics'
+                  ? 'Owner Analytics'
             : layer === 'stocks'
               ? 'Stock Market (Paper)'
               : layer === 'bots'
@@ -2030,6 +2036,7 @@ export default function App() {
     'ops_doctor',
     'si_agents',
     'growth',
+    'analytics',
     'diagnostics',
     'crypto',
     'substrate',
@@ -2448,6 +2455,7 @@ export default function App() {
     { id: 'ops_doctor', label: 'App Doctor (Ops AI)' },
     { id: 'si_agents', label: 'SI Agent Orchestration' },
     { id: 'growth', label: 'Waitlist, Leaderboard & Premium' },
+    { id: 'analytics', label: 'Owner Analytics' },
     { id: 'diagnostics', label: 'Diagnostics & Status' },
     { id: 'crypto', label: 'Crypto App Suite' },
     { id: 'substrate', label: 'Substrate FRAME Pallet' },
@@ -3647,6 +3655,14 @@ export default function App() {
             />
           )}
           {layer === 'growth' && <DemoPoolPanel />}
+
+          {/* OWNER ANALYTICS (owner only) */}
+          {layer === 'analytics' && (
+            <OwnerAnalyticsPanel
+              alphaUser={alphaUser}
+              onOpenAccount={() => setAccountPanelOpen(true)}
+            />
+          )}
 
           {/* DIAGNOSTICS & STATUS */}
           {layer === 'diagnostics' && (

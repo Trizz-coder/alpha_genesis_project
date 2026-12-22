@@ -12,6 +12,7 @@ cryptocurrency and trading platform built with **Vite**, **TypeScript**,
   handles AI and privileged operations that must not reach the browser
 * **Environment Setup:** Configured via `.env.example` (including
   `ALPHA_AI_API_KEY` for the Alpha AI Brain, `DATABASE_URL` for accounts, and RPC/endpoint settings)
+* **Owner Analytics:** owner-only dashboard (menu: Owner Analytics) backed by `GET /api/owner/analytics` — aggregate sign-ups, waitlist/referrals, paper leaderboard, plans, AI usage, and API key counts from the existing PostgreSQL tables. No tracking cookies or third-party analytics.
 * **Core Assets:** Multi-asset architecture focused on **BTC**, **ETH**, and
   **AGW**
 * **Build tooling:** wasm and top-level-await plugins, node polyfills for

@@ -19,6 +19,7 @@ import {
 } from './server/alphaAuth.ts';
 import { registerSiAgentRoutes, siKeysStatus } from './server/siAgents.ts';
 import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
+import { registerAnalyticsRoutes } from './server/analytics.ts';
 import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
@@ -330,6 +331,8 @@ async function startServer() {
   registerAlphaAuthRoutes(app);
   // Waitlist/referrals, PAPER leaderboard, premium gating (Stripe placeholder).
   registerGrowthRoutes(app);
+  // Owner-only aggregate analytics over existing DB tables.
+  registerAnalyticsRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {
