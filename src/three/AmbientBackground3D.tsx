@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 /**
  * Global ambient Three.js background for the whole Alpha Genesis app.
@@ -27,6 +27,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
   darkMode = true,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
@@ -55,8 +56,10 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
             powerPreference: 'low-power',
           });
         } catch {
+          setWebglFailed(true);
           return;
         }
+        canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setWebglFailed(true); });
 
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
@@ -86,10 +89,11 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
         particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
         particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         const particleMat = new THREE.PointsMaterial({
-          size: 0.055,
+          size: 0.11,
+          blending: THREE.AdditiveBlending,
           vertexColors: true,
           transparent: true,
-          opacity: darkMode ? 0.75 : 0.45,
+          opacity: darkMode ? 0.95 : 0.6,
           depthWrite: false,
         });
         const particles = new THREE.Points(particleGeo, particleMat);
@@ -100,7 +104,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
         const icoMat = new THREE.LineBasicMaterial({
           color: 0x38bdf8,
           transparent: true,
-          opacity: darkMode ? 0.16 : 0.1,
+          opacity: darkMode ? 0.34 : 0.18,
         });
         const ico = new THREE.LineSegments(new THREE.EdgesGeometry(icoGeo), icoMat);
         ico.position.set(7.5, 2.2, -3);
@@ -110,7 +114,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
         const ringMat = new THREE.MeshBasicMaterial({
           color: 0xf59e0b,
           transparent: true,
-          opacity: darkMode ? 0.22 : 0.13,
+          opacity: darkMode ? 0.45 : 0.25,
         });
         const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.position.copy(ico.position);
@@ -122,7 +126,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
           new THREE.MeshBasicMaterial({
             color: 0x818cf8,
             transparent: true,
-            opacity: darkMode ? 0.16 : 0.09,
+            opacity: darkMode ? 0.34 : 0.18,
           })
         );
         ring2.position.copy(ico.position);
@@ -135,7 +139,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
           new THREE.LineBasicMaterial({
             color: 0x818cf8,
             transparent: true,
-            opacity: darkMode ? 0.13 : 0.08,
+            opacity: darkMode ? 0.3 : 0.16,
           })
         );
         icoSmall.position.set(-8.5, -3.2, -4);
@@ -165,8 +169,8 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
           renderer.render(scene, camera);
         };
 
+        renderFrame(0);
         if (reducedMotion) {
-          renderFrame(0);
         } else {
           let last = 0;
           const loop = (now: number) => {
@@ -197,7 +201,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
           renderer.dispose();
         };
       })
-      .catch(() => {});
+      .catch(() => setWebglFailed(true));
 
     return () => {
       disposed = true;
@@ -207,12 +211,26 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
   }, [darkMode]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 h-full w-full"
-      style={{ opacity: darkMode ? 0.9 : 0.65 }}
-    />
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{
+          opacity: darkMode ? 0.85 : 0.5,
+          backgroundImage:
+            'radial-gradient(2px 2px at 12% 22%, rgba(56,189,248,.9), transparent),radial-gradient(1.5px 1.5px at 78% 14%, rgba(245,158,11,.9), transparent),radial-gradient(1.5px 1.5px at 34% 68%, rgba(129,140,248,.9), transparent),radial-gradient(2px 2px at 88% 74%, rgba(52,211,153,.85), transparent),radial-gradient(1px 1px at 56% 38%, rgba(255,255,255,.8), transparent),radial-gradient(1px 1px at 22% 88%, rgba(56,189,248,.8), transparent),radial-gradient(600px 600px at 85% 20%, transparent 58%, rgba(245,158,11,.12) 59%, transparent 60%),radial-gradient(500px 500px at 10% 85%, transparent 58%, rgba(129,140,248,.12) 59%, transparent 60%)',
+          backgroundSize: '520px 520px, 640px 640px, 580px 580px, 700px 700px, 420px 420px, 480px 480px, 100% 100%, 100% 100%',
+        }}
+      />
+      {!webglFailed && (
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[1] h-full w-full"
+          style={{ opacity: darkMode ? 1 : 0.75 }}
+        />
+      )}
+    </>
   );
 };
 
