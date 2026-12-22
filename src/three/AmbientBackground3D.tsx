@@ -122,21 +122,21 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
         // Layer 1 — far starfield: many, tiny, dim, deep.
         const farStars = makeLayer(
           isSmallScreen ? 260 : 620, 70, 42, -34, -18,
-          0.07, darkMode ? 0.55 : 0.35
+          0.11, darkMode ? 0.9 : 0.5
         );
         scene.add(farStars);
 
         // Layer 2 — mid nebula dust: soft, colored, slow.
         const nebula = makeLayer(
           isSmallScreen ? 180 : 420, 48, 28, -16, -7,
-          0.16, darkMode ? 0.5 : 0.3
+          0.22, darkMode ? 0.85 : 0.45
         );
         scene.add(nebula);
 
         // Layer 3 — near particles: brighter, larger, closest dust.
         const nearParticles = makeLayer(
           isSmallScreen ? 110 : 260, 34, 20, -6, 1,
-          0.13, darkMode ? 0.95 : 0.6
+          0.19, darkMode ? 1 : 0.7
         );
         scene.add(nearParticles);
 
@@ -350,10 +350,10 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
     <>
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0"
+        className="pointer-events-none fixed inset-0 z-[5]"
         style={{
           pointerEvents: 'none',
-          opacity: darkMode ? 0.85 : 0.5,
+          opacity: darkMode ? 1 : 0.6,
           backgroundImage:
             'radial-gradient(2px 2px at 12% 22%, rgba(56,189,248,.9), transparent),radial-gradient(1.5px 1.5px at 78% 14%, rgba(245,158,11,.9), transparent),radial-gradient(1.5px 1.5px at 34% 68%, rgba(129,140,248,.9), transparent),radial-gradient(2px 2px at 88% 74%, rgba(52,211,153,.85), transparent),radial-gradient(1px 1px at 56% 38%, rgba(255,255,255,.8), transparent),radial-gradient(1px 1px at 22% 88%, rgba(56,189,248,.8), transparent),radial-gradient(900px 700px at 82% 12%, rgba(56,189,248,.14), transparent 60%),radial-gradient(800px 650px at 8% 88%, rgba(129,140,248,.14), transparent 60%),radial-gradient(600px 600px at 85% 20%, transparent 58%, rgba(245,158,11,.12) 59%, transparent 60%),radial-gradient(500px 500px at 10% 85%, transparent 58%, rgba(129,140,248,.12) 59%, transparent 60%)',
           backgroundSize: '520px 520px, 640px 640px, 580px 580px, 700px 700px, 420px 420px, 480px 480px, 100% 100%, 100% 100%, 100% 100%, 100% 100%',
@@ -363,7 +363,7 @@ export const AmbientBackground3D: React.FC<AmbientBackground3DProps> = ({
         <canvas
           ref={canvasRef}
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-[1] h-full w-full"
+          className="pointer-events-none fixed inset-0 z-[5] h-full w-full"
           style={{ pointerEvents: 'none', opacity: darkMode ? 1 : 0.75 }}
         />
       )}
