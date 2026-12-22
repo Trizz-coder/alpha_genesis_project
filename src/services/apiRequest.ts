@@ -168,9 +168,14 @@ async function apiRequestOnce<T>(path: string, init?: ApiRequestInit): Promise<T
   // wake-up connection can hang a single attempt indefinitely.
   const ctrl = new AbortController();
   let timedOut = false;
+  // Default per-attempt timeout: without one, a connection held by
+  // Render's wake-up/deploy page hangs indefinitely and the retry loop
+  // never runs — UI shows waking/unreachable + 0/0 while a fresh direct
+  // API request succeeds. Callers with slow endpoints (AI) override.
+  const effectiveTimeoutMs = init?.timeoutMs ?? (idempotent ? 20_000 : 30_000);
   const timer =
-    init?.timeoutMs && init.timeoutMs > 0
-      ? setTimeout(() => { timedOut = true; ctrl.abort(); }, init.timeoutMs)
+    effectiveTimeoutMs > 0
+      ? setTimeout(() => { timedOut = true; ctrl.abort(); }, effectiveTimeoutMs)
       : null;
   const onCallerAbort = () => ctrl.abort();
   if (init?.signal) {
@@ -186,11 +191,12 @@ async function apiRequestOnce<T>(path: string, init?: ApiRequestInit): Promise<T
       headers,
       signal: ctrl.signal,
       credentials: init?.credentials ?? (internal ? 'same-origin' : 'omit'),
+      cache: init?.cache ?? (internal ? 'no-store' : undefined),
     });
   } catch (err) {
     if (timedOut) {
       throw new ApiRequestError(
-        `Request to ${path} timed out after ${Math.round((init?.timeoutMs || 0) / 1000)}s.`,
+        `Request to ${path} timed out after ${Math.round(effectiveTimeoutMs / 1000)}s.`,
         { wakeUp: internal && retryAmbiguous, ambiguous: !idempotent },
       );
     }

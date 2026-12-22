@@ -270,6 +270,12 @@ export default function App() {
   );
   const [lastTickAt, setLastTickAt] = useState<string | null>(null);
   const streamRef = useRef<MarketDataStream | null>(null);
+  // In-flight guards: polling intervals (5s markets) are shorter than
+  // wake-up retry budgets (~45s), so without these dozens of overlapping
+  // requests pile up and an older failure can overwrite a newer success
+  // (UI waking/offline + stocks 0/0 while direct API calls succeed).
+  const marketsInFlightRef = useRef(false);
+  const stocksInFlightRef = useRef(false);
   const pendingTicksRef = useRef<Record<string, MarketTick>>({});
   const hasStreamOpenedRef = useRef(false);
   const outageInfoRef = useRef<{ active: boolean; startedAt: string | null }>({
@@ -762,6 +768,8 @@ export default function App() {
   }, []);
 
   const refreshMarkets = useCallback(async () => {
+    if (marketsInFlightRef.current) return;
+    marketsInFlightRef.current = true;
     setLoadingMarkets(true);
     try {
       const data = await fetchJson<{
@@ -779,12 +787,15 @@ export default function App() {
       setMarketSource('offline-reference');
       recordError('Crypto Price Feed', err instanceof Error ? err.message : 'Unable to reach /api/crypto/markets.');
     } finally {
+      marketsInFlightRef.current = false;
       setLoadingMarkets(false);
     }
   }, [recordError]);
 
   const refreshStocks = useCallback(
     async (force = false) => {
+      if (stocksInFlightRef.current) return;
+      stocksInFlightRef.current = true;
       setLoadingStocks(true);
       try {
         const data = await fetchJson<{
@@ -808,6 +819,7 @@ export default function App() {
         setStocksError(msg);
         recordError('Stocks Feed', msg);
       } finally {
+        stocksInFlightRef.current = false;
         setLoadingStocks(false);
       }
     },
@@ -1155,12 +1167,22 @@ export default function App() {
     void runVerifyReservesAndSettlement({ fixIssues: false });
   }, []);
 
+  // Stocks recovery: previously fetched only once on mount, so a
+  // wake-up failure left Diagnostics at 0/0 forever. Retry every
+  // 60s while empty/errored (in-flight guard prevents pile-up).
+  useEffect(() => {
+    if (stocksQuotes.length > 0 && !stocksError) return;
+    const t = setInterval(() => void refreshStocks(false), 60_000);
+    return () => clearInterval(t);
+  }, [stocksQuotes.length, stocksError, refreshStocks]);
+
   // Track browser online / offline transitions for automatic recovery
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
       streamRef.current?.forceReconnect();
       void refreshMarkets();
+      void refreshStocks(false);
     };
     const handleOffline = () => {
       setIsOnline(false);

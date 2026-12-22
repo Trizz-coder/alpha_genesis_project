@@ -1,4 +1,5 @@
 import { fetchJson } from './fetchJson';
+import type { ApiRequestInit } from './apiRequest';
 
 export interface ServerKeysStatus {
   checked: boolean;
@@ -70,9 +71,9 @@ interface KeysStatusResponse {
  * Reads configured/not-configured booleans only (never values) from the server.
  * Falls back to /api/ops/capabilities on older deploys without the new endpoint.
  */
-export async function fetchServerKeysStatus(): Promise<ServerKeysStatus> {
+export async function fetchServerKeysStatus(init?: ApiRequestInit): Promise<ServerKeysStatus> {
   try {
-    const j = await fetchJson<KeysStatusResponse>('/api/server/keys-status');
+    const j = await fetchJson<KeysStatusResponse>('/api/server/keys-status', init);
     return describeServerKeysStatus({
       alphaSecretKeyConfigured: Boolean(j.alphaSecretKeyConfigured),
       ownerApiTokenConfigured: Boolean(j.ownerApiTokenConfigured),
@@ -81,7 +82,7 @@ export async function fetchServerKeysStatus(): Promise<ServerKeysStatus> {
       accountsConfigured: Boolean(j.accountsConfigured),
     });
   } catch {
-    const j = await fetchJson<KeysStatusResponse>('/api/ops/capabilities');
+    const j = await fetchJson<KeysStatusResponse>('/api/ops/capabilities', init);
     return describeServerKeysStatus({
       alphaSecretKeyConfigured: Boolean(j.capabilities?.alphaSecretKeyConfigured),
       ownerApiTokenConfigured: Boolean(j.capabilities?.ownerApiTokenConfigured),

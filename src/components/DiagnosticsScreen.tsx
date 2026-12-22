@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert, Wallet, Bot } from 'lucide-react';
 import { StreamStatus } from '../services/marketDataStream';
 import {
@@ -46,18 +46,33 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
   const [serverKeys, setServerKeys] = useState<ServerKeysStatus>(UNCHECKED_SERVER_KEYS);
   const [serverHealthy, setServerHealthy] = useState<boolean | null>(null);
 
+  const checkSeqRef = useRef(0);
+  const checkInFlightRef = useRef(false);
   const checkServer = async () => {
+    // No overlapping checks + sequence guard: a slow check started
+    // during a Render wake-up must not resolve after a newer healthy
+    // check and flip the UI back to waking/unreachable while the API
+    // is fine. Short timeout/backoff so a check finishes well inside
+    // the 30s interval.
+    if (checkInFlightRef.current) return;
+    checkInFlightRef.current = true;
+    const seq = ++checkSeqRef.current;
+    const opts = { timeoutMs: 12_000, wakeUpDelaysMs: [2000, 4000] };
     try {
       const [health, keys] = await Promise.all([
-        apiRequest<{ ok?: boolean }>('/api/health').catch(() => null),
-        fetchServerKeysStatus().catch(() => null),
+        apiRequest<{ ok?: boolean }>('/api/health', opts).catch(() => null),
+        fetchServerKeysStatus(opts).catch(() => null),
       ]);
-      setServerHealthy(Boolean(health?.ok));
+      if (seq !== checkSeqRef.current) return;
+      // Either endpoint answering proves the backend is reachable.
+      setServerHealthy(Boolean(health?.ok) || Boolean(keys?.checked));
       if (keys) {
         setServerKeys(keys);
       }
     } catch {
-      setServerHealthy(false);
+      if (seq === checkSeqRef.current) setServerHealthy(false);
+    } finally {
+      checkInFlightRef.current = false;
     }
   };
 
