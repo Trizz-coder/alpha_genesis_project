@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -20,6 +20,11 @@ import {
 } from '../engine/appDoctorEngine';
 import { StreamStatus } from '../services/marketDataStream';
 import { TradingBotsState, checkLiveTradingTripleGate } from '../engine/tradingBotsEngine';
+import {
+  ServerKeysStatus,
+  UNCHECKED_SERVER_KEYS,
+  fetchServerKeysStatus,
+} from '../services/serverKeysStatus';
 
 interface OpsDoctorScreenProps {
   doctorState: AppDoctorState;
@@ -53,13 +58,21 @@ export const OpsDoctorScreen: React.FC<OpsDoctorScreenProps> = ({
   onClearResolved,
 }) => {
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
+  const [serverKeys, setServerKeys] = useState<ServerKeysStatus>(UNCHECKED_SERVER_KEYS);
+
+  useEffect(() => {
+    fetchServerKeysStatus()
+      .then(setServerKeys)
+      .catch(() => setServerKeys({ ...UNCHECKED_SERVER_KEYS, checked: true }));
+  }, []);
 
   const priceLive = marketSource === 'coingecko-live' || streamStatus === 'open';
   const enabledBotsCount =
     botsState.signalBots.filter((b) => b.enabled).length + (botsState.arbitrageBot.enabled ? 1 : 0);
   const gate = checkLiveTradingTripleGate({
     walletConnected: Boolean(walletAddress),
-    secretsConfigured: true,
+    secretsConfigured: serverKeys.tradingKeysConfigured,
+    secretsDetail: serverKeys.detail,
     ownerLiveSwitch: botsState.ownerLiveSwitch,
   });
 

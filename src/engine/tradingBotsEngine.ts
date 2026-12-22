@@ -154,7 +154,9 @@ export function saveTradingBotsState(state: TradingBotsState): void {
 
 export function checkLiveTradingTripleGate(params: {
   walletConnected: boolean;
+  /** Gate 2: ALPHA_SECRET_KEY + OWNER_API_TOKEN on the server (not GEMINI_API_KEY). */
   secretsConfigured: boolean;
+  secretsDetail?: string;
   ownerLiveSwitch: boolean;
 }): {
   liveAllowed: boolean;
@@ -171,19 +173,23 @@ export function checkLiveTradingTripleGate(params: {
     },
     {
       id: 'secrets',
-      label: 'API keys stored in Render Dashboard > alpha-genesis-env Environment Group',
+      label: 'Server trading keys in Render Dashboard > alpha-genesis-env Environment Group',
       passed: params.secretsConfigured,
-      detail: params.secretsConfigured
-        ? 'Server secret keys detected in environment.'
-        : 'Locked: Server environment keys are missing in Render Dashboard > alpha-genesis-env Environment Group.',
+      detail:
+        params.secretsDetail ||
+        (params.secretsConfigured
+          ? 'ALPHA_SECRET_KEY and OWNER_API_TOKEN present on the server (GEMINI_API_KEY is AI-only and not required here).'
+          : 'Locked: ALPHA_SECRET_KEY and/or OWNER_API_TOKEN missing in Render Dashboard > alpha-genesis-env Environment Group.'),
     },
     {
       id: 'owner',
       label: 'Explicit owner live-trading authorization',
       passed: params.ownerLiveSwitch,
       detail: params.ownerLiveSwitch
-        ? 'Owner switch enabled.'
-        : 'Locked: Owner switch is turned off (Paper trading active).',
+        ? 'Owner switch enabled by Travis.'
+        : params.walletConnected && params.secretsConfigured
+          ? 'Ready to unlock: Gates 1 & 2 pass — Travis can turn on the Owner Live Switch above. Paper trading stays active until he does.'
+          : 'Locked: Owner switch unlocks after Gate 1 (wallet connected) and Gate 2 (server trading keys) pass. Paper trading active.',
     },
   ];
   return {

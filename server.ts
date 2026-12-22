@@ -1313,6 +1313,25 @@ async function startServer() {
     });
   });
 
+  // Server key readiness for Trading Bots Gate 2: configured booleans only,
+  // never values. Gate 2 = ALPHA_SECRET_KEY + OWNER_API_TOKEN; GEMINI_API_KEY
+  // is AI-only and must not lock trading gates.
+  app.get('/api/server/keys-status', (_req, res) => {
+    const alphaSecretKeyConfigured = Boolean(process.env.ALPHA_SECRET_KEY?.trim());
+    const ownerApiTokenConfigured = Boolean(process.env.OWNER_API_TOKEN?.trim());
+    const geminiApiKeyConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      alphaSecretKeyConfigured,
+      ownerApiTokenConfigured,
+      geminiApiKeyConfigured,
+      tradingKeysConfigured: alphaSecretKeyConfigured && ownerApiTokenConfigured,
+      secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
+    });
+  });
+
   const aiAnalyzeRouter = express.Router();
   aiAnalyzeRouter.post('/', async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');

@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert, Wallet, Bot } from 'lucide-react';
 import { StreamStatus } from '../services/marketDataStream';
-import { fetchJson } from '../services/fetchJson';
+import {
+  ServerKeysStatus,
+  UNCHECKED_SERVER_KEYS,
+  fetchServerKeysStatus,
+} from '../services/serverKeysStatus';
 import { apiRequest } from '../services/apiRequest';
 import { TradingBotsState, checkLiveTradingTripleGate } from '../engine/tradingBotsEngine';
 
@@ -39,18 +43,18 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
   onClearErrors,
   onRefreshFeeds,
 }) => {
-  const [aiSecretsConfigured, setAiSecretsConfigured] = useState<boolean | null>(null);
+  const [serverKeys, setServerKeys] = useState<ServerKeysStatus>(UNCHECKED_SERVER_KEYS);
   const [serverHealthy, setServerHealthy] = useState<boolean | null>(null);
 
   const checkServer = async () => {
     try {
-      const [health, aiStatus] = await Promise.all([
+      const [health, keys] = await Promise.all([
         apiRequest<{ ok?: boolean }>('/api/health').catch(() => null),
-        fetchJson<{ configured?: boolean }>('/api/ai/status').catch(() => null),
+        fetchServerKeysStatus().catch(() => null),
       ]);
       setServerHealthy(Boolean(health?.ok));
-      if (aiStatus) {
-        setAiSecretsConfigured(Boolean(aiStatus.configured));
+      if (keys) {
+        setServerKeys(keys);
       }
     } catch {
       setServerHealthy(false);
@@ -66,7 +70,8 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
     botsState.signalBots.filter((b) => b.enabled).length + (botsState.arbitrageBot.enabled ? 1 : 0);
   const gate = checkLiveTradingTripleGate({
     walletConnected: Boolean(walletAddress),
-    secretsConfigured: Boolean(aiSecretsConfigured),
+    secretsConfigured: serverKeys.tradingKeysConfigured,
+    secretsDetail: serverKeys.detail,
     ownerLiveSwitch: botsState.ownerLiveSwitch,
   });
 
@@ -176,12 +181,20 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
           <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 font-mono">
             <div>Backend API: {serverHealthy === null ? 'Checking...' : serverHealthy ? 'Reachable' : 'Offline'}</div>
             <div>
-              Gemini Key:{' '}
-              {aiSecretsConfigured === null
+              Server trading keys (Gate 2):{' '}
+              {!serverKeys.checked
                 ? 'Checking...'
-                : aiSecretsConfigured
-                  ? 'Configured in Secrets'
-                  : 'Missing in Secrets'}
+                : serverKeys.tradingKeysConfigured
+                  ? 'ALPHA_SECRET_KEY + OWNER_API_TOKEN present in Render env group'
+                  : 'Missing in Render env group'}
+            </div>
+            <div>
+              Gemini Key (AI only):{' '}
+              {!serverKeys.checked
+                ? 'Checking...'
+                : serverKeys.geminiApiKeyConfigured
+                  ? 'Configured in Render env group'
+                  : 'Missing in Render env group'}
             </div>
             <div>Stocks check: {stocksStatus.lastFetchedAt ? new Date(stocksStatus.lastFetchedAt).toLocaleTimeString('en-US', { hour12: false }) : 'Pending'}</div>
           </div>

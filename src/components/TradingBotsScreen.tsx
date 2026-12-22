@@ -19,6 +19,11 @@ import { UnifiedSevenAlgoPanel } from './UnifiedSevenAlgoPanel';
 import { evaluateTradeGuardrails, loadRiskPolicy } from '../engine/tradeGuardrails';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { fetchJson } from '../services/fetchJson';
+import {
+  ServerKeysStatus,
+  UNCHECKED_SERVER_KEYS,
+  fetchServerKeysStatus,
+} from '../services/serverKeysStatus';
 
 interface TradingBotsScreenProps {
   markets: MarketAsset[];
@@ -45,7 +50,8 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
 }) => {
   const [scanSymbol, setScanSymbol] = useState<CryptoSymbol>('BTC');
   const [auditSymbol, setAuditSymbol] = useState<ArbitrageScanRow['symbol']>('BTC');
-  const [secretsConfigured, setSecretsConfigured] = useState(false);
+  const [serverKeys, setServerKeys] = useState<ServerKeysStatus>(UNCHECKED_SERVER_KEYS);
+  const secretsConfigured = serverKeys.tradingKeysConfigured;
   const [arbRows, setArbRows] = useState<ArbitrageScanRow[]>([]);
   const [arbFetchedAt, setArbFetchedAt] = useState<string | null>(null);
   const [loadingArb, setLoadingArb] = useState(false);
@@ -54,9 +60,18 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
   const [botStepUpConfirmed, setBotStepUpConfirmed] = useState(false);
 
   useEffect(() => {
-    fetchJson<{ configured?: boolean }>('/api/ai/status')
-      .then((j) => setSecretsConfigured(Boolean(j.configured)))
-      .catch(() => setSecretsConfigured(false));
+    // Gate 2 = ALPHA_SECRET_KEY + OWNER_API_TOKEN on the server.
+    // GEMINI_API_KEY is AI-only and must not lock trading gates.
+    fetchServerKeysStatus()
+      .then(setServerKeys)
+      .catch(() =>
+        setServerKeys({
+          ...UNCHECKED_SERVER_KEYS,
+          checked: true,
+          detail:
+            'Locked: could not reach the server keys check. Verify ALPHA_SECRET_KEY and OWNER_API_TOKEN in Render Dashboard > alpha-genesis-env Environment Group.',
+        })
+      );
   }, []);
 
   const refreshArbitrage = async () => {
@@ -84,6 +99,7 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
   const gate = checkLiveTradingTripleGate({
     walletConnected,
     secretsConfigured,
+    secretsDetail: serverKeys.detail,
     ownerLiveSwitch: botsState.ownerLiveSwitch,
   });
 
@@ -318,7 +334,7 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
 
           <button
             type="button"
-            disabled={!walletConnected || !secretsConfigured}
+            disabled={!botsState.ownerLiveSwitch && (!walletConnected || !secretsConfigured)}
             onClick={() =>
               onUpdateBotsState({
                 ...botsState,
@@ -326,7 +342,7 @@ export const TradingBotsScreen: React.FC<TradingBotsScreenProps> = ({
               })
             }
             className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              !walletConnected || !secretsConfigured
+              !botsState.ownerLiveSwitch && (!walletConnected || !secretsConfigured)
                 ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-500'
                 : botsState.ownerLiveSwitch
                   ? 'bg-rose-600 text-white hover:bg-rose-700'
