@@ -145,6 +145,65 @@
   }
 }
 
+/*
+ * Global transparent-glass panels.
+ * Most components hardcode opaque Tailwind backgrounds (bg-white,
+ * dark:bg-slate-800/900/950) which override .glass-panel, so only the few
+ * panels using glass-panel alone looked transparent. These unlayered rules
+ * beat Tailwind's layered utilities and turn every opaque panel/card/input
+ * surface into translucent glass so the 5D background shows through
+ * everywhere, consistently. Colored status surfaces (emerald/rose/amber
+ * tints, solid action buttons) are left alone.
+ */
+.dark [class~="dark:bg-slate-800"],
+.dark [class~="dark:bg-slate-900"],
+.dark [class~="dark:bg-slate-950"] {
+  background-color: rgba(11, 17, 32, 0.45);
+}
+.dark [class~="dark:bg-slate-800/80"],
+.dark [class~="dark:bg-slate-900/60"],
+.dark [class~="dark:bg-slate-900/70"],
+.dark [class~="dark:bg-slate-900/80"],
+.dark [class~="dark:bg-slate-950/40"],
+.dark [class~="dark:bg-slate-950/50"],
+.dark [class~="dark:bg-slate-950/60"],
+.dark [class~="dark:bg-slate-950/70"] {
+  background-color: rgba(6, 10, 21, 0.34);
+}
+/* Sidebar / sticky header arbitrary dark surfaces */
+.dark [class*="dark:bg-[#090e1d]"] {
+  background-color: rgba(9, 14, 29, 0.45);
+}
+/* Light mode: opaque white/slate panels become translucent too */
+html:not(.dark) [class~="bg-white"],
+html:not(.dark) [class~="bg-slate-50"],
+html:not(.dark) [class~="bg-slate-100"] {
+  background-color: rgba(255, 255, 255, 0.62);
+}
+/* Blur only panel-sized surfaces (rounded cards), not every chip/input,
+   to keep the backdrop-filter cost sane on phones. */
+[class*="rounded-xl"][class*="dark:bg-slate-"],
+[class*="rounded-2xl"][class*="dark:bg-slate-"],
+[class*="rounded-3xl"][class*="dark:bg-slate-"],
+[class*="rounded-lg"][class*="dark:bg-slate-"],
+html:not(.dark) [class*="rounded-xl"][class~="bg-white"],
+html:not(.dark) [class*="rounded-2xl"][class~="bg-white"],
+html:not(.dark) [class*="rounded-lg"][class~="bg-white"] {
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+}
+/* Modals/dialogs stay more opaque so text stays readable over anything. */
+.dark [role="dialog"] [class*="dark:bg-[#"],
+.dark [role="dialog"] [class~="dark:bg-slate-800"],
+.dark [role="dialog"] [class~="dark:bg-slate-900"],
+.dark [role="dialog"] [class~="dark:bg-slate-950"],
+.dark [role="dialog"].glass-panel {
+  background-color: rgba(11, 17, 32, 0.78);
+}
+html:not(.dark) [role="dialog"] [class~="bg-white"] {
+  background-color: rgba(255, 255, 255, 0.9);
+}
+
 /* Click/touch safety: no double-tap zoom delay, comfortable targets on touch */
 button, a, [role="button"], input, select, textarea, label {
   touch-action: manipulation;
