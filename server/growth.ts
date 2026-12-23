@@ -176,9 +176,10 @@ export interface AllowanceResult {
 /** Count one AI chat/analyze or agent run against the daily plan limit. */
 export async function consumeAiAllowance(
   req: express.Request,
-  kind: 'ai' | 'agent'
+  kind: 'ai' | 'agent',
+  override?: { actor: string; plan: AlphaPlan }
 ): Promise<AllowanceResult> {
-  const { plan, actor } = await resolvePlan(req);
+  const { plan, actor } = override ?? (await resolvePlan(req));
   if (plan === 'owner') return { ok: true, plan, kind, used: 0, limit: null };
   const limits = planLimits();
   const limit =

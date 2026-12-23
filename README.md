@@ -115,3 +115,14 @@ console.log(data); // { ok, valid, role, app, scopes, owner, service, checkedAt 
   app. Keys are shown once; only SHA-256 hashes are stored in PostgreSQL
   (`alpha_api_keys`). List/revoke in the panel; generated keys verify through
   the same `/api/v1/keys/verify` route above.
+* Alpha AI Brain for Travis's other apps: generate an **agent** (`agt_`) or
+  **api** (`api_`) key above, put it in the other app's Render env as
+  `ALPHA_API_KEY` (value never in chat/code), and call
+  `POST /api/ai/chat` with header `X-API-Key: <key>` and body
+  `{ "message": "...", "history": [{ "role": "user"|"model", "text": "..." }], "module": "oracle" }`.
+  Agent/api/orchestration/owner keys carry the `ai:chat` scope; publishable
+  keys are refused (403), unknown/revoked keys 401. Key callers get plain
+  chat only — no app action tools, trades or transfers — with the daily AI
+  allowance counted per key at the premium limit. Quantum Oracle
+  (`AI_Driven_Development`) is wired this way, falling back to its own
+  OpenRouter key only if Alpha is unreachable.

@@ -189,17 +189,17 @@ const KEY_ROLES: Array<{ env: string; role: string; scopes: string[] }> = [
   {
     env: 'OWNER_API_TOKEN',
     role: 'owner/control',
-    scopes: ['owner:control', 'agents:run', 'agents:status', 'keys:verify'],
+    scopes: ['owner:control', 'agents:run', 'agents:status', 'keys:verify', 'ai:chat'],
   },
   {
     env: 'ALPHA_SECRET_KEY',
     role: 'orchestration',
-    scopes: ['orchestration', 'agents:status', 'keys:verify'],
+    scopes: ['orchestration', 'agents:status', 'keys:verify', 'ai:chat'],
   },
   {
     env: 'INTERLEDGER_SI_API_KEY',
     role: 'interledger-si',
-    scopes: ['interledger:si', 'agents:status', 'keys:verify'],
+    scopes: ['interledger:si', 'agents:status', 'keys:verify', 'ai:chat'],
   },
   {
     env: 'VITE_ALPHA_PUBLISHABLE_KEY',
@@ -217,16 +217,16 @@ export const GENERATED_KEY_TYPES: Record<
   { prefix: string; role: string; scopes: string[]; label: string }
 > = {
   publishable: { prefix: 'pk_', role: 'publishable', scopes: ['public:read', 'keys:verify'], label: 'Publishable (public app ID)' },
-  secret: { prefix: 'sk_', role: 'orchestration', scopes: ['orchestration', 'agents:status', 'keys:verify'], label: 'Secret / orchestration' },
-  orchestration: { prefix: 'sk_', role: 'orchestration', scopes: ['orchestration', 'agents:status', 'keys:verify'], label: 'Secret / orchestration' },
-  owner: { prefix: 'own_', role: 'owner/control', scopes: ['owner:control', 'agents:run', 'agents:status', 'keys:verify'], label: 'Owner / control' },
-  'interledger-si': { prefix: 'ilp_si_', role: 'interledger-si', scopes: ['interledger:si', 'agents:status', 'keys:verify'], label: 'Interledger SI' },
-  agent: { prefix: 'agt_', role: 'agent', scopes: ['agents:status', 'keys:verify'], label: 'Agent' },
-  api: { prefix: 'api_', role: 'api', scopes: ['api:read', 'keys:verify'], label: 'Generic API' },
+  secret: { prefix: 'sk_', role: 'orchestration', scopes: ['orchestration', 'agents:status', 'keys:verify', 'ai:chat'], label: 'Secret / orchestration' },
+  orchestration: { prefix: 'sk_', role: 'orchestration', scopes: ['orchestration', 'agents:status', 'keys:verify', 'ai:chat'], label: 'Secret / orchestration' },
+  owner: { prefix: 'own_', role: 'owner/control', scopes: ['owner:control', 'agents:run', 'agents:status', 'keys:verify', 'ai:chat'], label: 'Owner / control' },
+  'interledger-si': { prefix: 'ilp_si_', role: 'interledger-si', scopes: ['interledger:si', 'agents:status', 'keys:verify', 'ai:chat'], label: 'Interledger SI' },
+  agent: { prefix: 'agt_', role: 'agent', scopes: ['agents:status', 'keys:verify', 'ai:chat'], label: 'Agent (incl. Alpha AI Brain chat)' },
+  api: { prefix: 'api_', role: 'api', scopes: ['api:read', 'keys:verify', 'ai:chat'], label: 'Generic API (incl. Alpha AI Brain chat)' },
 };
 const KNOWN_SCOPES = new Set([
   'public:read','keys:verify','orchestration','agents:status','agents:run',
-  'owner:control','interledger:si','api:read','api:write',
+  'owner:control','interledger:si','api:read','api:write','ai:chat',
 ]);
 
 let apiKeysTableReady: Promise<void> | null = null;
@@ -270,6 +270,59 @@ function isOwnerRequest(req: express.Request, deps: SiAgentDeps): boolean {
     timingSafeEqualStr(headerValue(req, 'x-owner-token'), ownerExpected) ||
     timingSafeEqualStr(bearer, ownerExpected)
   );
+}
+
+
+export interface AlphaApiKeyAuth {
+  role: string;
+  scopes: string[];
+  keyId: string | null; // generated-key row id, null for env keys
+  canAiChat: boolean;
+}
+
+// Roles allowed to call the Alpha AI Brain server-to-server (e.g. Quantum
+// Oracle with a generated agent/api key). Publishable keys never qualify.
+// Legacy generated keys minted before the ai:chat scope existed still count
+// by role; new keys carry the scope explicitly.
+const AI_CHAT_ROLES = new Set(['owner/control', 'orchestration', 'interledger-si', 'agent', 'api']);
+
+/** Verify a presented Alpha API key (env role key or generated DB key). */
+export async function verifyAlphaApiKey(presented: string): Promise<AlphaApiKeyAuth | null> {
+  const key = (presented || '').trim();
+  if (!key) return null;
+  for (const candidate of KEY_ROLES) {
+    const expected = process.env[candidate.env]?.trim() || '';
+    if (expected && timingSafeEqualStr(key, expected)) {
+      return {
+        role: candidate.role,
+        scopes: candidate.scopes,
+        keyId: null,
+        canAiChat: candidate.scopes.includes('ai:chat') && AI_CHAT_ROLES.has(candidate.role),
+      };
+    }
+  }
+  try {
+    const db = await ensureApiKeysTable();
+    if (!db) return null;
+    const found = await db.query(
+      'SELECT id, role, scopes, revoked_at FROM alpha_api_keys WHERE key_hash = $1',
+      [sha256Hex(key)]
+    );
+    const row = found.rows[0] as
+      | { id: string; role: string; scopes: unknown; revoked_at: string | null }
+      | undefined;
+    if (!row || row.revoked_at) return null;
+    await db.query('UPDATE alpha_api_keys SET last_used_at = now() WHERE id = $1', [row.id]);
+    const scopes = Array.isArray(row.scopes) ? (row.scopes as string[]) : [];
+    return {
+      role: row.role,
+      scopes,
+      keyId: row.id,
+      canAiChat: AI_CHAT_ROLES.has(row.role) && row.role !== 'publishable',
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function registerSiAgentRoutes(app: express.Express, deps: SiAgentDeps): void {

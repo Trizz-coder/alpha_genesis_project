@@ -17,7 +17,7 @@ import {
   registerAlphaAuthRoutes,
   sessionFromRequest,
 } from './server/alphaAuth.ts';
-import { registerSiAgentRoutes, siKeysStatus } from './server/siAgents.ts';
+import { registerSiAgentRoutes, siKeysStatus, verifyAlphaApiKey } from './server/siAgents.ts';
 import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
 import { registerAnalyticsRoutes } from './server/analytics.ts';
 import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
@@ -1800,12 +1800,42 @@ async function startServer() {
   // Built-in App Brain: Multi-turn conversational chat across the entire platform
   const aiChatRouter = express.Router();
   aiChatRouter.post('/', async (req, res) => {
+    // Server-to-server callers (e.g. Quantum Oracle) may present an Alpha
+    // generated agent/api key via X-API-Key (or Bearer). A presented key is
+    // always verified: invalid -> 401, publishable/no ai:chat -> 403, valid
+    // -> plain chat only (no app action tools), allowance counted per key.
+    // No key = existing in-app/anonymous behaviour, unchanged.
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
     try {
       if (!alphaAiConfig().apiKey) {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
-      const allowance = await consumeAiAllowance(req, 'ai');
+      const presentedKey =
+        (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '') ||
+        (typeof req.headers.authorization === 'string'
+          ? req.headers.authorization.replace(/^Bearer\s+/i, '').trim()
+          : '');
+      let apiKeyAuth: Awaited<ReturnType<typeof verifyAlphaApiKey>> = null;
+      if (presentedKey) {
+        apiKeyAuth = await verifyAlphaApiKey(presentedKey);
+        if (!apiKeyAuth) {
+          res.status(401).json({ ok: false, error: 'Alpha API key not recognised or revoked. Generate a new agent/api key in Alpha Genesis (SI panel) and put it in the calling app\'s Render env.' });
+          return;
+        }
+        if (!apiKeyAuth.canAiChat) {
+          res.status(403).json({ ok: false, error: 'This Alpha key role cannot use AI chat (publishable keys never can). Generate an agent or api key instead.' });
+          return;
+        }
+      }
+      const allowance = apiKeyAuth
+        ? await consumeAiAllowance(req, 'ai', {
+            actor: `apikey:${apiKeyAuth.keyId || apiKeyAuth.role}`,
+            plan: 'premium',
+          })
+        : await consumeAiAllowance(req, 'ai');
       if (!allowance.ok) {
         res.status(429).json({ ok: false, error: allowance.error, plan: allowance.plan, limit: allowance.limit });
         return;
@@ -2001,6 +2031,9 @@ async function startServer() {
         '- Whenever the user says things like "verify EVM vault ETH backing", "check on-chain PoR BTC", "fix settlement layers", "fix signing curves", "fix any bugs", "check API keys", "get everything running", "open stocks", "refresh prices", or "clear errors", proactively invoke the matching tool(s)!',
         '- Always inspect real backend readiness via `inspect_diagnostics` or `run_full_system_repair` before claiming a system is live or a key is missing. Optional secrets (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_WITHDRAW_KEY_NAME`, `BANXA_SUBDOMAIN`, `MERCURYO_WIDGET_ID`, `ALPHA_ZONE_MNEMONIC`, `ALPHA_ZONE_RPC_URL`, `ALPHA_ZONE_COUNTERPARTY_ADDRESS`) are managed externally in Render Dashboard > alpha-genesis-env Environment Group.',
         '',
+        ...(apiKeyAuth
+          ? [`EXTERNAL APP CALLER: authenticated Alpha API key (role ${apiKeyAuth.role}), e.g. Quantum Oracle. Plain conversation only — you cannot run app actions, trades or transfers for this caller; say so honestly if asked.`]
+          : []),
         `ACTIVE SCREEN: ${safeModule}`,
         `LIVE APP BRAIN CONTEXT:\n${serializedContext}`,
       ].join('\n');
@@ -2011,7 +2044,7 @@ async function startServer() {
         { role: 'user', content: cleanMessage },
       ];
       const response = await withTransientRetry(() =>
-        alphaAiChatCompletion({ messages: brainMessages, tools: APP_BRAIN_TOOLS })
+        alphaAiChatCompletion({ messages: brainMessages, tools: apiKeyAuth ? [] : APP_BRAIN_TOOLS })
       );
       const plannedActions: BrainPlannedAction[] = [];
       const serverReceipts: Array<{ name: string; ok: boolean; summary: string; details?: string[] }> = [];
@@ -2119,6 +2152,7 @@ async function startServer() {
         provider: 'Alpha AI Brain (open model)',
         module: safeModule,
         text: finalText,
+        ...(apiKeyAuth ? { auth: { via: 'alpha-api-key', role: apiKeyAuth.role, scopes: apiKeyAuth.scopes } } : {}),
         actions: plannedActions,
         serverReceipts,
         generatedAt: new Date().toISOString(),
@@ -2132,6 +2166,9 @@ async function startServer() {
   });
 
   aiChatRouter.options('/', (_req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
     res.setHeader('Allow', 'POST, OPTIONS');
     res.status(200).type('application/json').json({
       ok: true,
