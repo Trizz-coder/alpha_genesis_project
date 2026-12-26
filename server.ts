@@ -120,17 +120,25 @@ let rawRouter = new AlphaGenesisIlpRouter(createServerAdapter(), currentSpreadBp
 let hardenedRouter = new AlphaGenesisIlpRouter(createServerAdapter(), currentSpreadBps, true);
 
 
-// ===== Alpha AI Brain (open model via OpenAI-compatible API, e.g. OpenRouter) =====
+// ===== Alpha AI Brain (provider chain with fallback) =====
 // Travis Bartlett / Northwave Automation own the persona, data, tools and
-// guardrails; the model engine underneath is replaceable via env vars:
-//   ALPHA_AI_API_KEY  (server-side only, Render alpha-genesis-env group)
-//   ALPHA_AI_BASE_URL (default https://openrouter.ai/api/v1)
-//   ALPHA_AI_MODEL    (default openrouter/free — OpenRouter Free Models Router,
-//                      $0/rate-limited; set ALPHA_AI_MODEL to
-//                      meta-llama/llama-3.3-70b-instruct to switch back to paid)
+// guardrails; the model engine underneath is replaceable via env vars
+// (server-side only, Render alpha-genesis-env group; values never logged):
+//   1. GEMINI_API_KEY (optional primary; GEMINI_MODEL overrides the default
+//      gemini-2.5-flash). If it is invalid, errors, aborts or times out, the
+//      request automatically falls back to provider 2 — an invalid Gemini
+//      key can no longer take the AI Brain down (Dec 2026 bug: 400
+//      "API key not valid" / 502 "This operation was aborted", no fallback).
+//   2. ALPHA_AI_API_KEY + ALPHA_AI_BASE_URL (default
+//      https://openrouter.ai/api/v1) + ALPHA_AI_MODEL (default
+//      openrouter/free — OpenRouter Free Models Router, $0/rate-limited;
+//      set ALPHA_AI_MODEL to meta-llama/llama-3.3-70b-instruct for paid).
+// Each provider has its own hard timeout (Gemini 15s, configured 45s). If
+// every configured provider fails, callers get one clear 503 JSON error
+// (code AI_PROVIDERS_UNAVAILABLE) naming each failure — never a raw abort.
 const ALPHA_AI_SECRETS_LOCATION = 'Render Dashboard > alpha-genesis-env Environment Group';
 const ALPHA_AI_NOT_CONFIGURED =
-  'Alpha AI Brain key not configured — add ALPHA_AI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.';
+  'Alpha AI Brain key not configured — add ALPHA_AI_API_KEY (OpenRouter) and/or GEMINI_API_KEY in Render Dashboard > alpha-genesis-env Environment Group.';
 
 export const SEVEN_ALGORITHMS_CONTEXT = [
   'THE SEVEN ALGORITHMS (Unified Seven-Algo Regime & Netted Intent Workbench + 7-Algo Quant):',
@@ -149,9 +157,17 @@ export function alphaAiConfig() {
     apiKey: process.env.ALPHA_AI_API_KEY?.trim() || '',
     baseUrl: (process.env.ALPHA_AI_BASE_URL?.trim() || 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
     model: process.env.ALPHA_AI_MODEL?.trim() || 'openrouter/free',
+    geminiApiKey: process.env.GEMINI_API_KEY?.trim() || '',
+    geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
     transcribeModel: process.env.ALPHA_AI_TRANSCRIBE_MODEL?.trim() || '',
     ttsModel: process.env.ALPHA_AI_TTS_MODEL?.trim() || '',
   };
+}
+
+/** True when at least one AI Brain provider key is present (names only). */
+export function alphaAiConfigured(): boolean {
+  const cfg = alphaAiConfig();
+  return Boolean(cfg.apiKey || cfg.geminiApiKey);
 }
 
 export function alphaAiPersona(): string {
@@ -185,33 +201,106 @@ interface AlphaAiTool {
 
 class AlphaAiHttpError extends Error {
   statusCode: number;
-  constructor(statusCode: number, message: string) {
+  code?: string;
+  providers?: Array<{ provider: string; model: string; ok: boolean; error?: string }>;
+  constructor(
+    statusCode: number,
+    message: string,
+    extra?: { code?: string; providers?: AlphaAiHttpError['providers'] },
+  ) {
     super(message);
     this.statusCode = statusCode;
+    this.code = extra?.code;
+    this.providers = extra?.providers;
   }
 }
 
-async function alphaAiChatCompletion(params: {
-  messages: AlphaAiMessage[];
-  tools?: AlphaAiTool[];
-  temperature?: number;
-}): Promise<{ text: string; toolCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>; assistantMessage: AlphaAiMessage; model: string }> {
+interface AlphaAiProvider {
+  /** Short id reported to clients: 'gemini' | 'openrouter' (configured). */
+  id: string;
+  label: string;
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  timeoutMs: number;
+}
+
+/**
+ * Ordered provider chain: Gemini first when GEMINI_API_KEY is set, then the
+ * configured OpenAI-compatible provider (default OpenRouter openrouter/free).
+ * Either one alone works; an invalid/aborting/timing-out Gemini falls
+ * through to the configured provider instead of failing the chat.
+ */
+function alphaAiProviders(): AlphaAiProvider[] {
   const cfg = alphaAiConfig();
-  if (!cfg.apiKey) throw new AlphaAiHttpError(503, ALPHA_AI_NOT_CONFIGURED);
+  const providers: AlphaAiProvider[] = [];
+  if (cfg.geminiApiKey) {
+    providers.push({
+      id: 'gemini',
+      label: 'Gemini',
+      apiKey: cfg.geminiApiKey,
+      // Google's OpenAI-compatible endpoint: same request/response shape.
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      model: cfg.geminiModel,
+      timeoutMs: 15_000,
+    });
+  }
+  if (cfg.apiKey) {
+    providers.push({
+      id: cfg.baseUrl.includes('openrouter.ai') ? 'openrouter' : 'configured',
+      label: cfg.baseUrl.includes('openrouter.ai') ? 'OpenRouter' : 'Configured AI provider',
+      apiKey: cfg.apiKey,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      timeoutMs: 45_000,
+    });
+  }
+  return providers;
+}
+
+/** Provider error text for clients/logs: truncated, key-shaped bits redacted. */
+function sanitizeAiProviderError(raw: string): string {
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[redacted]')
+    .replace(/sk-[0-9A-Za-z_-]{10,}/g, '[redacted]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .slice(0, 220)
+    .trim();
+}
+
+type AlphaAiCompletion = {
+  text: string;
+  toolCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>;
+  assistantMessage: AlphaAiMessage;
+  model: string;
+  /** Provider that actually answered: 'gemini' | 'openrouter' | 'configured'. */
+  provider: string;
+  /** True when an earlier provider failed and a later one answered. */
+  fallbackUsed: boolean;
+  providerAttempts: Array<{ provider: string; model: string; ok: boolean; error?: string }>;
+};
+
+/** One attempt against one provider. Throws AlphaAiHttpError on any failure. */
+async function alphaAiProviderAttempt(
+  provider: AlphaAiProvider,
+  params: { messages: AlphaAiMessage[]; tools?: AlphaAiTool[]; temperature?: number },
+): Promise<Omit<AlphaAiCompletion, 'provider' | 'fallbackUsed' | 'providerAttempts'>> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  const timer = setTimeout(() => ctrl.abort(), provider.timeoutMs);
+  let timedOut = false;
+  ctrl.signal.addEventListener('abort', () => { timedOut = true; }, { once: true });
   try {
-    const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
+    const resp = await fetch(`${provider.baseUrl}/chat/completions`, {
       method: 'POST',
       signal: ctrl.signal,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`,
+        Authorization: `Bearer ${provider.apiKey}`,
         'HTTP-Referer': 'https://alpha-genesis-project.onrender.com',
         'X-Title': 'Alpha Genesis AI Brain',
       },
       body: JSON.stringify({
-        model: cfg.model,
+        model: provider.model,
         messages: params.messages,
         ...(params.tools?.length ? { tools: params.tools, tool_choice: 'auto' } : {}),
         temperature: params.temperature ?? 0.3,
@@ -221,12 +310,18 @@ async function alphaAiChatCompletion(params: {
     let json: any = null;
     try { json = JSON.parse(raw); } catch { /* non-JSON */ }
     if (!resp.ok) {
-      const msg = json?.error?.message || raw.slice(0, 300) || `Alpha AI Brain provider error (HTTP ${resp.status}).`;
-      // Free-router models may not support tool calling: retry plain chat.
-      if (params.tools?.length && resp.status === 400 && /tool|function/i.test(String(msg))) {
-        return alphaAiChatCompletion({ messages: params.messages, temperature: params.temperature });
-      }
-      throw new AlphaAiHttpError(resp.status === 429 || resp.status === 503 || resp.status === 400 || resp.status === 401 || resp.status === 403 ? resp.status : 502, msg);
+      // OpenRouter: {error:{message}}; Gemini: [{error:{message}}].
+      const providerMsg =
+        json?.error?.message ||
+        (Array.isArray(json) ? json[0]?.error?.message : undefined) ||
+        json?.message;
+      const msg = sanitizeAiProviderError(
+        String(providerMsg || raw || `provider error (HTTP ${resp.status})`).replace(/\s+/g, ' '),
+      );
+      throw new AlphaAiHttpError(
+        resp.status,
+        `${provider.label} (${provider.model}) failed: HTTP ${resp.status} ${msg}`,
+      );
     }
     const choice = json?.choices?.[0]?.message ?? {};
     const toolCalls = Array.isArray(choice.tool_calls)
@@ -236,25 +331,99 @@ async function alphaAiChatCompletion(params: {
           return { id: String(tc?.id || `call_${i}`), name: String(tc?.function?.name || ''), args };
         }).filter((t: any) => t.name)
       : [];
+    const text = typeof choice.content === 'string'
+      ? choice.content.trim()
+      : Array.isArray(choice.content)
+        ? choice.content.map((c: any) => (typeof c?.text === 'string' ? c.text : '')).join('').trim()
+        : '';
+    if (!text && toolCalls.length === 0) {
+      // An empty reply is a provider failure: fall through to the next one.
+      throw new AlphaAiHttpError(502, `${provider.label} (${provider.model}) returned an empty reply.`);
+    }
     return {
-      text: typeof choice.content === 'string' ? choice.content.trim() : Array.isArray(choice.content) ? choice.content.map((c:any)=>typeof c?.text==='string'?c.text:'').join('').trim() : '',
+      text,
       toolCalls,
       assistantMessage: { role: 'assistant', content: choice.content ?? null, ...(choice.tool_calls ? { tool_calls: choice.tool_calls } : {}) },
-      model: typeof json?.model === 'string' ? json.model : cfg.model,
+      model: typeof json?.model === 'string' ? json.model : provider.model,
     };
   } catch (err) {
     if (err instanceof AlphaAiHttpError) throw err;
-    throw new AlphaAiHttpError(502, err instanceof Error ? err.message : 'Alpha AI Brain request failed.');
+    if (timedOut || (err instanceof Error && err.name === 'AbortError')) {
+      throw new AlphaAiHttpError(
+        504,
+        `${provider.label} (${provider.model}) timed out after ${Math.round(provider.timeoutMs / 1000)}s.`,
+      );
+    }
+    throw new AlphaAiHttpError(
+      502,
+      `${provider.label} (${provider.model}) request failed: ${sanitizeAiProviderError(err instanceof Error ? err.message : 'network error')}`,
+    );
   } finally {
     clearTimeout(timer);
   }
 }
 
-function parseAlphaAiHttpError(err: unknown, fallback: string): { statusCode: number; message: string } {
-  if (err instanceof AlphaAiHttpError) return { statusCode: err.statusCode, message: err.message };
-  return { statusCode: 502, message: err instanceof Error ? err.message : fallback };
+async function alphaAiChatCompletion(params: {
+  messages: AlphaAiMessage[];
+  tools?: AlphaAiTool[];
+  temperature?: number;
+}): Promise<AlphaAiCompletion> {
+  const providers = alphaAiProviders();
+  if (providers.length === 0) {
+    throw new AlphaAiHttpError(503, ALPHA_AI_NOT_CONFIGURED, { code: 'AI_NOT_CONFIGURED' });
+  }
+  const attempts: AlphaAiCompletion['providerAttempts'] = [];
+  for (const provider of providers) {
+    try {
+      let result: Awaited<ReturnType<typeof alphaAiProviderAttempt>>;
+      try {
+        result = await alphaAiProviderAttempt(provider, params);
+      } catch (err) {
+        // Some free-router models reject tool calling: retry this same
+        // provider once as plain chat before giving up on it.
+        const msg = err instanceof Error ? err.message : '';
+        if (params.tools?.length && err instanceof AlphaAiHttpError && err.statusCode === 400 && /tool|function/i.test(msg)) {
+          result = await alphaAiProviderAttempt(provider, {
+            messages: params.messages,
+            temperature: params.temperature,
+          });
+        } else {
+          throw err;
+        }
+      }
+      attempts.push({ provider: provider.id, model: result.model, ok: true });
+      return {
+        ...result,
+        provider: provider.id,
+        fallbackUsed: attempts.length > 1,
+        providerAttempts: attempts,
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : `${provider.label} failed.`;
+      attempts.push({ provider: provider.id, model: provider.model, ok: false, error: message });
+      console.error(`[ai-brain] ${message}${providers.length > attempts.length ? ' — falling back to next provider' : ''}`);
+    }
+  }
+  // Every configured provider failed: one clear, honest 503 JSON error
+  // naming each failure — never a raw "This operation was aborted" 502.
+  throw new AlphaAiHttpError(
+    503,
+    `AI Brain unavailable right now — ${attempts.map((a) => a.error).join(' ')} ` +
+      'Check the AI keys in Render Dashboard > alpha-genesis-env Environment Group ' +
+      '(GEMINI_API_KEY / ALPHA_AI_API_KEY), or try again in a minute. No charge was made.',
+    { code: 'AI_PROVIDERS_UNAVAILABLE', providers: attempts },
+  );
 }
 
+function parseAlphaAiHttpError(
+  err: unknown,
+  fallback: string,
+): { statusCode: number; message: string; code?: string; providers?: AlphaAiHttpError['providers'] } {
+  if (err instanceof AlphaAiHttpError) {
+    return { statusCode: err.statusCode, message: err.message, code: err.code, providers: err.providers };
+  }
+  return { statusCode: 503, message: fallback, code: 'AI_REQUEST_FAILED' };
+}
 
 async function startServer() {
   const app = express();
@@ -336,8 +505,16 @@ async function startServer() {
       ok: true,
       service: 'alpha-genesis-server',
       timestamp: new Date().toISOString(),
-      aiConfigured: Boolean(alphaAiConfig().apiKey),
+      aiConfigured: alphaAiConfigured(),
       aiModel: alphaAiConfig().model,
+      // Provider presence only (never values): Gemini primary when set,
+      // configured OpenRouter (openrouter/free) as automatic fallback.
+      aiProviders: {
+        geminiConfigured: Boolean(alphaAiConfig().geminiApiKey),
+        geminiModel: alphaAiConfig().geminiModel,
+        openRouterConfigured: Boolean(alphaAiConfig().apiKey),
+        fallbackModel: alphaAiConfig().model,
+      },
       ...(activeNgrokUrl ? { ngrokUrl: activeNgrokUrl } : {}),
     });
   });
@@ -1633,7 +1810,7 @@ async function startServer() {
   // is the brain. Agents propose only (paper), owner approval + kill switch.
   registerSiAgentRoutes(app, {
     sessionFromRequest,
-    brainConfigured: () => Boolean(alphaAiConfig().apiKey),
+    brainConfigured: () => alphaAiConfigured(),
     brainModel: () => alphaAiConfig().model,
     persona: alphaAiPersona,
     sevenAlgorithmsContext: SEVEN_ALGORITHMS_CONTEXT,
@@ -1728,7 +1905,7 @@ async function startServer() {
         return;
       }
 
-      if (!alphaAiConfig().apiKey) {
+      if (!alphaAiConfigured()) {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
@@ -1754,9 +1931,10 @@ async function startServer() {
       });
       const text = completion.text;
       if (!text) {
-        res.status(502).json({
+        res.status(503).json({
           ok: false,
-          error: 'AI model returned an empty response.',
+          code: 'AI_EMPTY_REPLY',
+          error: 'AI Brain returned an empty reply from every configured provider. Try again in a minute.',
         });
         return;
       }
@@ -1764,7 +1942,8 @@ async function startServer() {
       res.json({
         ok: true,
         model: completion.model,
-        provider: 'Alpha AI Brain (open model)',
+        provider: completion.provider,
+        fallbackUsed: completion.fallbackUsed,
         module: safeModule,
         text,
         generatedAt: new Date().toISOString(),
@@ -1804,7 +1983,8 @@ async function startServer() {
         return await fn();
       } catch (err) {
         lastErr = err;
-        const { statusCode } = parseAlphaAiHttpError(err, '');
+        const { statusCode, code } = parseAlphaAiHttpError(err, '');
+        if (code === 'AI_PROVIDERS_UNAVAILABLE' || code === 'AI_NOT_CONFIGURED') throw err;
         if ((statusCode === 503 || statusCode === 429) && attempt < delays.length) {
           await new Promise((r) => setTimeout(r, delays[attempt]));
           continue;
@@ -1827,7 +2007,7 @@ async function startServer() {
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
     try {
-      if (!alphaAiConfig().apiKey) {
+      if (!alphaAiConfigured()) {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
@@ -2067,6 +2247,10 @@ async function startServer() {
       const plannedActions: BrainPlannedAction[] = [];
       const serverReceipts: Array<{ name: string; ok: boolean; summary: string; details?: string[] }> = [];
       let finalText = response.text || '';
+      let answeringModel = response.model;
+      let answeringProvider = response.provider;
+      let fallbackUsed = response.fallbackUsed;
+      let providerAttempts = response.providerAttempts;
 
       const fnCalls = response.toolCalls;
       if (fnCalls.length > 0) {
@@ -2152,6 +2336,10 @@ async function startServer() {
         const followText = followUp.text?.trim();
         if (followText) {
           finalText = followText;
+          answeringModel = followUp.model;
+          answeringProvider = followUp.provider;
+          fallbackUsed = fallbackUsed || followUp.fallbackUsed;
+          providerAttempts = followUp.providerAttempts;
         }
       }
 
@@ -2160,14 +2348,22 @@ async function startServer() {
       }
 
       if (!finalText) {
-        res.status(502).json({ ok: false, error: 'AI Brain returned an empty reply.' });
+        res.status(503).json({
+          ok: false,
+          code: 'AI_EMPTY_REPLY',
+          error: 'AI Brain returned an empty reply from every configured provider. Try again in a minute.',
+        });
         return;
       }
 
       res.json({
         ok: true,
-        model: response.model,
-        provider: 'Alpha AI Brain (open model)',
+        model: answeringModel,
+        // Which provider actually answered ('gemini' or the openrouter/free
+        // fallback), so a dead Gemini key is visible instead of silent.
+        provider: answeringProvider,
+        fallbackUsed,
+        providerAttempts,
         module: safeModule,
         text: finalText,
         ...(apiKeyAuth ? { auth: { via: 'alpha-api-key', role: apiKeyAuth.role, scopes: apiKeyAuth.scopes } } : {}),
@@ -2176,9 +2372,17 @@ async function startServer() {
         generatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      const { statusCode, message } = parseAlphaAiHttpError(err, 'AI conversation request failed.');
+      const { statusCode, message, code, providers } = parseAlphaAiHttpError(
+        err,
+        'AI conversation request failed. Try again in a minute.',
+      );
       if (!res.headersSent) {
-        res.status(statusCode).type('application/json').json({ ok: false, error: message });
+        res.status(statusCode).type('application/json').json({
+          ok: false,
+          error: message,
+          ...(code ? { code } : {}),
+          ...(providers ? { providers } : {}),
+        });
       }
     }
   });
@@ -2827,7 +3031,7 @@ async function startServer() {
 
   app.post('/api/stocks/ai-advisor', async (req, res) => {
     try {
-      if (!alphaAiConfig().apiKey) {
+      if (!alphaAiConfigured()) {
         res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
         return;
       }
