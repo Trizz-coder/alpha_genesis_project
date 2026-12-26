@@ -41,6 +41,14 @@ export function OperatorKrakenPanel() {
     interacEmail: null,
   });
   const [revenue, setRevenue] = useState<RevenueConfig>(FALLBACK);
+  const [durable, setDurable] = useState<boolean | null>(null);
+
+  const storageLabel =
+    durable === true
+      ? '💾 Durable database: operator password + encrypted Kraken vault survive server restarts.'
+      : durable === false
+        ? '⚠ Memory only right now: operator password + Kraken vault reset if the server restarts.'
+        : '';
 
   const operatorToken = () => sessionStorage.getItem('alpha_operator_session') || '';
 
@@ -49,13 +57,13 @@ export function OperatorKrakenPanel() {
       .then((r) => r.json())
       .then((d) => { if (d?.ok) setRevenue(d); })
       .catch(() => undefined);
-    const token = operatorToken();
-    if (token) {
-      fetch('/api/operator/status', { headers: { 'X-Operator-Session': token } })
-        .then((r) => r.json())
-        .then((d) => { if (d?.signedIn) setOperator({ name: d.name, email: d.email }); })
-        .catch(() => undefined);
-    }
+    fetch('/api/operator/status', { headers: { 'X-Operator-Session': operatorToken() } })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.signedIn) setOperator({ name: d.name, email: d.email });
+        if (typeof d?.durable === 'boolean') setDurable(d.durable);
+      })
+      .catch(() => undefined);
     refreshKraken();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -67,7 +75,10 @@ export function OperatorKrakenPanel() {
         credentials: 'include',
       });
       const d = await r.json();
-      if (d?.ok) setKraken({ connected: Boolean(d.connected), balanceCad: d.balanceCad ?? null, interacEmail: d.interacEmail ?? null });
+      if (d?.ok) {
+        setKraken({ connected: Boolean(d.connected), balanceCad: d.balanceCad ?? null, interacEmail: d.interacEmail ?? null });
+        if (typeof d.durable === 'boolean') setDurable(d.durable);
+      }
     } catch {
       /* status stays as-is */
     }
@@ -87,6 +98,7 @@ export function OperatorKrakenPanel() {
         return;
       }
       sessionStorage.setItem('alpha_operator_session', d.token);
+      if (typeof d.durable === 'boolean') setDurable(d.durable);
       setOperator({ name: d.name, email: d.email });
       setPassword('');
       setMessage(d.firstLogin ? 'Password set. Welcome, operator.' : 'Welcome back, operator.');
@@ -112,7 +124,8 @@ export function OperatorKrakenPanel() {
       }
       setApiKey('');
       setApiSecret('');
-      setMessage('Your Kraken is connected. Your money, your fees.');
+      if (typeof d.durable === 'boolean') setDurable(d.durable);
+      setMessage(d.durable === false ? 'Your Kraken is connected (memory only — resets if the server restarts). Your money, your fees.' : 'Your Kraken is connected and saved in the database. Your money, your fees.');
       refreshKraken();
     } catch {
       setMessage('Could not reach the server. Try again.');
@@ -160,6 +173,8 @@ export function OperatorKrakenPanel() {
               </button>
             ))}
           </div>
+
+          {storageLabel && <p style={{ color: durable ? '#6ee7b7' : '#fbbf24', margin: '0 0 8px' }}>{storageLabel}</p>}
 
           {tab === 'operator' && (
             <div>
