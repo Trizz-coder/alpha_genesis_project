@@ -23,6 +23,7 @@ import { registerSiAgentRoutes, siKeysStatus, verifyAlphaApiKey } from './server
 import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
 import { registerAnalyticsRoutes } from './server/analytics.ts';
 import { registerOperatorKrakenRoutes } from './server/operatorKraken.ts';
+import { registerWrappedNftRoutes } from './server/wrappedNfts.ts';
 import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
@@ -528,6 +529,9 @@ async function startServer() {
   // Premium Stripe checkout (Alpha Pro / Operator), gated OFF until Travis
   // adds STRIPE_* values in Render and sets STRIPE_CHECKOUT_ENABLED=true.
   registerPremiumCheckoutRoutes(app, { sessionFromRequest, getAlphaDbPool });
+  // Wrapped NFTs: DEMO/testnet simulated mint + gallery (contract source in
+  // contracts/, not deployed; royalty 5% config only, nothing collected).
+  registerWrappedNftRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {
