@@ -1,5 +1,20 @@
 # Alpha Genesis Project
 
+> **One-app rule (Travis, Dec 26, 2026) — read this first**
+>
+> This is the **only** Alpha Genesis app. All updates go to
+> `Trizz-coder/alpha_genesis_project` on `main`, which deploys to the one
+> live link: <https://alpha-genesis-project.onrender.com/>
+> (the 5D Three.js app, Render service `alpha_genesis_project`).
+>
+> Whoever already has that link gets every update on refresh — no new
+> links, no forks, no second copy to keep in sync.
+>
+> The older `https://alpha-genesis.onrender.com/` service (from the
+> `crazyhorse202458-dotcom` repo) is **frozen**: no new features go there.
+> It stays untouched — not deleted, not shut down — pending Travis's
+> confirmation on shutdown vs. keeping it as a backup.
+
 **Alpha Genesis Crypto Suite** & **Alpha Grid Markets** — a multi-chain
 cryptocurrency and trading platform built with **Vite**, **TypeScript**,
 **Tailwind CSS**, and **PWA** support.
