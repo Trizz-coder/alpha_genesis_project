@@ -1,14 +1,21 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 
 // Root Operator Simulator login + easy Kraken connect wizard + revenue tiers.
-// Honest labels: premium checkout is not wired, no profit promises, live
-// money only ever comes from the signed-in user's own Kraken account.
+// Honest labels: premium checkout is gated OFF until Stripe is configured
+// and enabled on the server (buttons say so and take no payment), no profit
+// promises, live money only ever comes from the signed-in user's own Kraken.
 
 interface RevenueConfig {
   wrapFeePct: number;
   krakenInteracFeeCad: number;
   cashOutServiceFeePct: number;
   premium: { id: string; name: string; priceCadMonthly: number; features: string[] }[];
+  note: string;
+}
+
+interface CheckoutStatus {
+  checkoutReady: boolean;
+  tiers: { id: string; checkoutReady: boolean }[];
   note: string;
 }
 
@@ -21,7 +28,7 @@ const FALLBACK: RevenueConfig = {
     { id: 'pro', name: 'Alpha Pro', priceCadMonthly: 19, features: ['AI signals', 'Trading bots (paper-first)', 'Priority support'] },
     { id: 'operator', name: 'Operator', priceCadMonthly: 49, features: ['Everything in Pro', 'Advanced backtester', 'Early features'] },
   ],
-  note: 'Premium checkout is not wired yet — no payment is taken in the app.',
+  note: 'Premium checkout is not wired / Stripe is not configured yet — no payment is taken in the app.',
 };
 
 export function OperatorKrakenPanel() {
@@ -41,6 +48,8 @@ export function OperatorKrakenPanel() {
     interacEmail: null,
   });
   const [revenue, setRevenue] = useState<RevenueConfig>(FALLBACK);
+  const [checkout, setCheckout] = useState<CheckoutStatus | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState('');
   const [durable, setDurable] = useState<boolean | null>(null);
 
   const storageLabel =
@@ -56,6 +65,10 @@ export function OperatorKrakenPanel() {
     fetch('/api/revenue/config')
       .then((r) => r.json())
       .then((d) => { if (d?.ok) setRevenue(d); })
+      .catch(() => undefined);
+    fetch('/api/premium/checkout/status')
+      .then((r) => r.json())
+      .then((d) => { if (d?.ok) setCheckout(d); })
       .catch(() => undefined);
     fetch('/api/operator/status', { headers: { 'X-Operator-Session': operatorToken() } })
       .then((r) => r.json())
@@ -131,6 +144,34 @@ export function OperatorKrakenPanel() {
       setMessage('Could not reach the server. Try again.');
     }
   }
+
+  async function startCheckout(tierId: string) {
+    setMessage('');
+    setCheckoutBusy(tierId);
+    try {
+      const r = await fetch('/api/premium/checkout/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ tier: tierId }),
+      });
+      const d = await r.json().catch(() => null);
+      if (d?.ok && d?.checkoutUrl) {
+        // Real hosted Stripe page — only reachable when the server reports
+        // checkout ready (Stripe configured + explicitly enabled).
+        window.location.href = d.checkoutUrl;
+        return;
+      }
+      setMessage(d?.error || 'Checkout is not wired yet — no payment was taken.');
+    } catch {
+      setMessage('Could not reach the server. No payment was taken.');
+    } finally {
+      setCheckoutBusy('');
+    }
+  }
+
+  const tierCheckoutReady = (tierId: string) =>
+    Boolean(checkout?.tiers?.find((t) => t.id === tierId)?.checkoutReady);
 
   const panelStyle: CSSProperties = {
     position: 'fixed', left: 12, bottom: 56, zIndex: 60, width: 340, maxWidth: 'calc(100vw - 24px)',
@@ -234,10 +275,31 @@ export function OperatorKrakenPanel() {
                   <ul style={{ margin: '6px 0 0 16px', padding: 0 }}>
                     {tier.features.map((f) => <li key={f}>{f}</li>)}
                   </ul>
+                  {tier.priceCadMonthly > 0 && (
+                    <button
+                      type="button"
+                      disabled={checkoutBusy === tier.id}
+                      onClick={() => startCheckout(tier.id)}
+                      style={{
+                        ...btnStyle,
+                        marginTop: 8,
+                        width: '100%',
+                        background: tierCheckoutReady(tier.id) ? '#059669' : '#1e293b',
+                        color: tierCheckoutReady(tier.id) ? '#fff' : '#94a3b8',
+                        cursor: checkoutBusy === tier.id ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {checkoutBusy === tier.id
+                        ? 'Checking checkout…'
+                        : tierCheckoutReady(tier.id)
+                          ? `Upgrade to ${tier.name} — $${tier.priceCadMonthly} CAD/month via Stripe`
+                          : `${tier.name} checkout not wired yet — no payment taken`}
+                    </button>
+                  )}
                 </div>
               ))}
               <p>Wrap/unwrap fee: {revenue.wrapFeePct}%. Cash-out: Kraken ${revenue.krakenInteracFeeCad} + {revenue.cashOutServiceFeePct}% service fee.</p>
-              <p style={{ color: '#94a3b8' }}>{revenue.note} Paper/demo trading stays free. No profit is promised.</p>
+              <p style={{ color: '#94a3b8' }}>{checkout?.note || revenue.note} Paper/demo trading stays free. No profit is promised.</p>
             </div>
           )}
 

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type express from 'express';
 import type { Pool } from 'pg';
 import { accountsDatabaseConfigured, getAlphaDbPool, sessionFromRequest } from './alphaAuth.ts';
+import { premiumCheckoutStatus } from './premiumCheckout.ts';
 
 // Root Operator Simulator + per-user Kraken connect + revenue config.
 // Owner UI access only: live-money routes still require OWNER_API_TOKEN and
@@ -203,7 +204,7 @@ export const REVENUE_CONFIG = {
     { id: 'pro', name: 'Alpha Pro', priceCadMonthly: 19, features: ['AI signals', 'Trading bots (paper-first)', 'Priority support'] },
     { id: 'operator', name: 'Operator', priceCadMonthly: 49, features: ['Everything in Pro', 'Advanced backtester', 'Early features'] },
   ],
-  note: 'Premium checkout is not wired yet — no payment is taken in the app. Fees are shown before any confirm; no profit is promised.',
+  note: 'Premium checkout is gated: no payment is taken unless Stripe is configured and enabled (see checkout status). Fees are shown before any confirm; no profit is promised.',
 };
 
 export function registerOperatorKrakenRoutes(app: express.Express): void {
@@ -335,7 +336,8 @@ export function registerOperatorKrakenRoutes(app: express.Express): void {
   });
 
   app.get('/api/revenue/config', (_req, res) => {
-    res.json({ ok: true, ...REVENUE_CONFIG });
+    const checkout = premiumCheckoutStatus();
+    res.json({ ok: true, ...REVENUE_CONFIG, checkout, note: `${checkout.note} Fees are shown before any confirm.` });
   });
 
   app.get('/api/kraken-connect/status', async (req, res) => {

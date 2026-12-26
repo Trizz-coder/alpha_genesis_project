@@ -38,7 +38,15 @@ export function planLimits() {
 }
 
 export function stripeConfigured(): boolean {
-  return Boolean(process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_PREMIUM_PRICE_ID?.trim());
+  // Real tier checkout lives in server/premiumCheckout.ts
+  // (GET /api/premium/checkout/status). This legacy boolean only reports
+  // whether a secret + at least one tier price are present.
+  const anyPrice = Boolean(
+    process.env.STRIPE_PRICE_ALPHA_PRO?.trim() ||
+      process.env.STRIPE_PRICE_OPERATOR?.trim() ||
+      process.env.STRIPE_PREMIUM_PRICE_ID?.trim()
+  );
+  return Boolean(process.env.STRIPE_SECRET_KEY?.trim() && anyPrice);
 }
 
 // --- small helpers (same patterns as alphaAuth) ---
@@ -416,15 +424,15 @@ export function registerGrowthRoutes(app: express.Express): void {
     if (!stripeConfigured()) {
       res.status(503).json({
         ok: false,
-        error: `Payments not configured yet — Travis adds STRIPE_SECRET_KEY and STRIPE_PREMIUM_PRICE_ID in ${SECRETS_LOCATION}. No payment was taken.`,
+        error: `Checkout not wired / Stripe not configured yet — Travis adds STRIPE_SECRET_KEY, STRIPE_PRICE_ALPHA_PRO and STRIPE_PRICE_OPERATOR in ${SECRETS_LOCATION}. No payment was taken.`,
       });
       return;
     }
-    // Keys present but live Checkout wiring is intentionally not faked here:
-    // enabling real charges needs Travis's Stripe account review first.
+    // Tier checkout (Alpha Pro / Operator) is POST /api/premium/checkout/session;
+    // this legacy route never takes a payment itself.
     res.status(503).json({
       ok: false,
-      error: 'Stripe keys are present but checkout is not enabled yet. No payment was taken.',
+      error: 'Use the Premium tab tier checkout. No payment was taken here.',
     });
   });
 

@@ -14,9 +14,11 @@ import { WebSocket as WsClient, WebSocketServer } from 'ws';
 import {
   accountsConfigured,
   accountsDatabaseConfigured,
+  getAlphaDbPool,
   registerAlphaAuthRoutes,
   sessionFromRequest,
 } from './server/alphaAuth.ts';
+import { registerPremiumCheckoutRoutes } from './server/premiumCheckout.ts';
 import { registerSiAgentRoutes, siKeysStatus, verifyAlphaApiKey } from './server/siAgents.ts';
 import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
 import { registerAnalyticsRoutes } from './server/analytics.ts';
@@ -266,7 +268,18 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
   });
-  app.use(express.json({ limit: '6mb' }));
+  app.use(
+    express.json({
+      limit: '6mb',
+      // Capture the raw body only for the Stripe webhook, whose signature
+      // check needs the exact bytes Stripe sent.
+      verify: (req, _res, buf) => {
+        if (req.url?.startsWith('/api/premium/checkout/webhook')) {
+          (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+        }
+      },
+    })
+  );
   // Body-parser errors on /api/* return JSON, not Express HTML.
   app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
     if ((req.path.startsWith('/api/') || req.path === '/api') && !res.headersSent) {
@@ -335,6 +348,9 @@ async function startServer() {
   // Owner-only aggregate analytics over existing DB tables.
   registerAnalyticsRoutes(app);
   registerOperatorKrakenRoutes(app);
+  // Premium Stripe checkout (Alpha Pro / Operator), gated OFF until Travis
+  // adds STRIPE_* values in Render and sets STRIPE_CHECKOUT_ENABLED=true.
+  registerPremiumCheckoutRoutes(app, { sessionFromRequest, getAlphaDbPool });
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {
