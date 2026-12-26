@@ -20,6 +20,7 @@ import {
 import { registerSiAgentRoutes, siKeysStatus, verifyAlphaApiKey } from './server/siAgents.ts';
 import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
 import { registerAnalyticsRoutes } from './server/analytics.ts';
+import { registerOperatorKrakenRoutes } from './server/operatorKraken.ts';
 import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
@@ -333,6 +334,7 @@ async function startServer() {
   registerGrowthRoutes(app);
   // Owner-only aggregate analytics over existing DB tables.
   registerAnalyticsRoutes(app);
+  registerOperatorKrakenRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {

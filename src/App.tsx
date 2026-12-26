@@ -55,6 +55,7 @@ import { InterledgerZoneScreen } from './components/InterledgerZoneScreen';
 import { OpsDoctorScreen } from './components/OpsDoctorScreen';
 import { SiOrchestrationPanel } from './components/SiOrchestrationPanel';
 import { GrowthPanel } from './components/GrowthPanel';
+import { OperatorKrakenPanel } from './components/OperatorKrakenPanel';
 import { OwnerAnalyticsPanel } from './components/OwnerAnalyticsPanel';
 import { DemoPoolPanel } from './components/DemoPoolPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
@@ -3754,6 +3755,7 @@ export default function App() {
         onClose={() => setAccountPanelOpen(false)}
         onSignedIn={(user) => void handleAlphaSignedIn(user)}
       />
+      <OperatorKrakenPanel />
       <OfflineIndicator />
     </div>
   );
