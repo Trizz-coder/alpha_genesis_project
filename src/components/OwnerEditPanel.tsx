@@ -175,7 +175,7 @@ export function OwnerEditPanel() {
             </div>
           ) : (
             <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 12 }}>
-              🔒 Locked — sign in as Travis (owner) or tap Root Operator Simulator login to edit.
+              🔒 Locked — sign in as Travis (owner) or tap Root Operator Simulator login (Nicole, Justin, Mitchell, Ariel) to edit.
             </p>
           )}
           {canEdit && audit.length > 0 && (

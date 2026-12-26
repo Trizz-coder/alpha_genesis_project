@@ -95,11 +95,19 @@ async function saveSettings(settings: PanelSettings, actor: string, action: stri
   return { storage: 'memory', durable: false };
 }
 
-function editor(req: express.Request): { email: string; via: string } | null {
+// Travis (primary owner account) AND every Root Operator Simulator owner on
+// the allowlist (Nicole Courtorielle, Justin Thomas, Mitchell Keenan, Ariel
+// Rose) share the same panel-edit scope, so operators can update panels when
+// Travis is not around. Travis can reset defaults anytime and revoke an
+// operator via OPERATOR_OWNER_ALLOWLIST. Audit records name + email + via.
+function editor(req: express.Request): { email: string; name: string; via: string; actor: string } | null {
   const s = sessionFromRequest(req);
-  if (s?.role === 'owner') return { email: s.email.toLowerCase(), via: 'owner-account' };
+  if (s?.role === 'owner') {
+    const email = s.email.toLowerCase();
+    return { email, name: 'Travis Bartlett (primary owner)', via: 'owner-account', actor: `Travis Bartlett <${email}> via owner-account` };
+  }
   const op = operatorSessionFromRequest(req);
-  if (op) return { email: op.email, via: 'root-operator' };
+  if (op) return { email: op.email, name: op.name, via: 'root-operator', actor: `${op.name} <${op.email}> via root-operator` };
   return null;
 }
 
@@ -171,9 +179,10 @@ export function registerOwnerEditRoutes(app: express.Express): void {
     const { settings, storage, durable } = await loadSettings();
     const ed = editor(req);
     res.json({ ok: true, settings, defaults: DEFAULT_PANEL_SETTINGS, canEdit: Boolean(ed),
-      editor: ed ? { email: ed.email, via: ed.via } : null, storage, durable,
+      editor: ed ? { email: ed.email, name: ed.name, via: ed.via } : null,
+      editors: 'Travis (primary owner) + Root Operator Simulator owners: Nicole Courtorielle, Justin Thomas, Mitchell Keenan, Ariel Rose', storage, durable,
       locked: ['Gate 3 live-money switch', 'Kraken keys', 'Secrets / owner token'],
-      note: ed ? 'Owner edit mode: changes save to the database and are audit-logged.'
+      note: ed ? `Owner edit mode (${ed.name}): changes save to the database and are audit-logged under your name.`
                : 'Read-only. Sign in as Travis (owner) or Root Operator Simulator to edit panels.' });
   });
 
@@ -185,7 +194,7 @@ export function registerOwnerEditRoutes(app: express.Express): void {
     const before = (await loadSettings()).settings;
     const changed = (Object.keys(settings) as Array<keyof PanelSettings>)
       .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k]));
-    const info = await saveSettings(settings, ed.email, 'update', changed);
+    const info = await saveSettings(settings, ed.actor, 'update', changed);
     res.json({ ok: true, settings, changedKeys: changed, ...info,
       note: 'Saved. Fee/label edits are display/config within contract caps; on-chain contract fees do not change from panels.' });
   });
@@ -194,7 +203,7 @@ export function registerOwnerEditRoutes(app: express.Express): void {
     const ed = editor(req);
     if (!ed) { res.status(403).json({ ok: false, error: 'Owner-only: sign in as Travis (owner) or Root Operator Simulator to reset panels.' }); return; }
     const settings = structuredClone(DEFAULT_PANEL_SETTINGS);
-    const info = await saveSettings(settings, ed.email, 'reset-to-defaults', Object.keys(settings));
+    const info = await saveSettings(settings, ed.actor, 'reset-to-defaults', Object.keys(settings));
     res.json({ ok: true, settings, ...info, note: 'Reset to defaults and audit-logged.' });
   });
 
