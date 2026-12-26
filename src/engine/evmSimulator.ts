@@ -2,7 +2,11 @@ import { keccak256, toUtf8Bytes } from 'ethers';
 import { FUNCTION_SELECTORS } from '../contract/source';
 
 export const NATIVE_COIN = '0x0000000000000000000000000000000000000000';
-export const CONTRACT_ADDRESS = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+// Sepolia testnet deployments (Dec 26, 2026) — testnet only, no real reserves yet.
+export const SEPOLIA_AGW_BASKET_ADDRESS = '0x5A115eF87C50d4e1E510Aedcc3A44053cdf3CF49';
+export const SEPOLIA_AGWE_ADDRESS = '0x576AD0b1b61a3dc77860adE1f50E15b522a3Ef02';
+export const SEPOLIA_AGWB_ADDRESS = '0x6e0e0b08766A908eE248ab43266A1FEBb8e3C07B';
+export const CONTRACT_ADDRESS = SEPOLIA_AGW_BASKET_ADDRESS;
 
 export interface SimAccount {
   address: string;
@@ -115,6 +119,27 @@ export const DEFAULT_ASSETS: AssetMeta[] = [
     decimals: 6,
     isNative: false,
   },
+  {
+    address: SEPOLIA_AGW_BASKET_ADDRESS,
+    symbol: 'AGW',
+    name: 'Alpha Genesis Wrapped (Sepolia basket)',
+    decimals: 18,
+    isNative: false,
+  },
+  {
+    address: SEPOLIA_AGWE_ADDRESS,
+    symbol: 'AGWE',
+    name: 'Alpha Genesis Wrapped Ethereum',
+    decimals: 18,
+    isNative: false,
+  },
+  {
+    address: SEPOLIA_AGWB_ADDRESS,
+    symbol: 'AGWB',
+    name: 'Alpha Genesis Wrapped Bitcoin',
+    decimals: 8,
+    isNative: false,
+  },
 ];
 
 export function parseUnits(input: string, decimals: number): bigint {
@@ -192,12 +217,18 @@ export function createInitialEvmState(): EvmState {
       [weth]: true,
       [wbtc]: false,
       [usdc]: false,
+      [SEPOLIA_AGW_BASKET_ADDRESS]: true,
+      [SEPOLIA_AGWE_ADDRESS]: true,
+      [SEPOLIA_AGWB_ADDRESS]: true,
     },
     lockedBalances: {
       [NATIVE_COIN]: '0',
       [weth]: '0',
       [wbtc]: '0',
       [usdc]: '0',
+      [SEPOLIA_AGW_BASKET_ADDRESS]: '0',
+      [SEPOLIA_AGWE_ADDRESS]: '0',
+      [SEPOLIA_AGWB_ADDRESS]: '0',
     },
     userAssetClaims: {
       [owner]: {},
@@ -290,6 +321,30 @@ export function loadEvmState(): EvmState {
     if (!parsed.callerMigratedToOwner) {
       parsed.activeCaller = parsed.owner;
       parsed.callerMigratedToOwner = true;
+    }
+    // Sepolia defaults migration (Dec 26, 2026): correct any saved custom
+    // asset whose address is a deployed Sepolia token but whose label was
+    // typed wrong (e.g. AGWE address labelled AGWB), add missing defaults,
+    // and show them enabled. Address is the source of truth, not the label.
+    parsed.supportedAssets = parsed.supportedAssets || {};
+    parsed.lockedBalances = parsed.lockedBalances || {};
+    for (const def of DEFAULT_ASSETS.slice(4)) {
+      const existing = parsed.assets.find(
+        (a) => a.address.toLowerCase() === def.address.toLowerCase()
+      );
+      if (existing) {
+        existing.address = def.address;
+        existing.symbol = def.symbol;
+        existing.name = def.name;
+        existing.decimals = def.decimals;
+        existing.isNative = def.isNative;
+      } else {
+        parsed.assets.push({ ...def });
+      }
+      parsed.supportedAssets[def.address] = true;
+      if (parsed.lockedBalances[def.address] === undefined) {
+        parsed.lockedBalances[def.address] = '0';
+      }
     }
     return parsed;
   } catch {
