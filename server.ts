@@ -24,6 +24,7 @@ import { consumeAiAllowance, registerGrowthRoutes } from './server/growth.ts';
 import { registerAnalyticsRoutes } from './server/analytics.ts';
 import { registerOperatorKrakenRoutes } from './server/operatorKraken.ts';
 import { registerWrappedNftRoutes } from './server/wrappedNfts.ts';
+import { registerAgwMinerRoutes } from './server/agwMiner.ts';
 import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
@@ -532,6 +533,9 @@ async function startServer() {
   // Wrapped NFTs: DEMO/testnet simulated mint + gallery (contract source in
   // contracts/, not deployed; royalty 5% config only, nothing collected).
   registerWrappedNftRoutes(app);
+  // AGW Miner: DEMO/testnet simulated staking + mining (server-side accrual,
+  // simulated hashrate/APY, no real reserves or payouts, Gate 3 OFF).
+  registerAgwMinerRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {

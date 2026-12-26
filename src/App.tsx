@@ -57,6 +57,7 @@ import { SiOrchestrationPanel } from './components/SiOrchestrationPanel';
 import { GrowthPanel } from './components/GrowthPanel';
 import { OperatorKrakenPanel } from './components/OperatorKrakenPanel';
 import { WrappedNftPanel } from './components/WrappedNftPanel';
+import { AgwMinerPanel } from './components/AgwMinerPanel';
 import { OwnerAnalyticsPanel } from './components/OwnerAnalyticsPanel';
 import { DemoPoolPanel } from './components/DemoPoolPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
@@ -3758,6 +3759,7 @@ export default function App() {
       />
       <OperatorKrakenPanel />
       <WrappedNftPanel />
+      <AgwMinerPanel />
       <OfflineIndicator />
     </div>
   );
