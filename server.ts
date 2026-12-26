@@ -25,6 +25,7 @@ import { registerAnalyticsRoutes } from './server/analytics.ts';
 import { registerOperatorKrakenRoutes } from './server/operatorKraken.ts';
 import { registerWrappedNftRoutes } from './server/wrappedNfts.ts';
 import { registerAgwMinerRoutes } from './server/agwMiner.ts';
+import { registerOwnerEditRoutes } from './server/ownerEdit.ts';
 import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
@@ -536,6 +537,9 @@ async function startServer() {
   // AGW Miner: DEMO/testnet simulated staking + mining (server-side accrual,
   // simulated hashrate/APY, no real reserves or payouts, Gate 3 OFF).
   registerAgwMinerRoutes(app);
+  // Owner-only panel edit controls (assets/wrappers/fees/premium/NFT/miner;
+  // Gate 3 + Kraken keys + secrets never editable from panels).
+  registerOwnerEditRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {

@@ -186,6 +186,12 @@ async function krakenBalanceCad(apiKey: string, apiSecret: string): Promise<numb
   return cad !== undefined ? Number(cad) : null;
 }
 
+export function operatorSessionFromRequest(req: express.Request): { email: string; name: string } | null {
+  const token = String(req.headers['x-operator-session'] || '');
+  const op = operatorSessions.get(token);
+  return op && op.exp > Date.now() ? { email: op.email, name: op.name } : null;
+}
+
 function callerEmail(req: express.Request): string | null {
   const session = sessionFromRequest(req);
   if (session?.email) return session.email.toLowerCase();
