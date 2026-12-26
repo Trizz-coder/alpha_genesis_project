@@ -59,6 +59,7 @@ import { OperatorKrakenPanel } from './components/OperatorKrakenPanel';
 import { WrappedNftPanel } from './components/WrappedNftPanel';
 import { AgwMinerPanel } from './components/AgwMinerPanel';
 import { OwnerEditPanel } from './components/OwnerEditPanel';
+import { AiInsightsPanel } from './components/AiInsightsPanel';
 import { OwnerAnalyticsPanel } from './components/OwnerAnalyticsPanel';
 import { DemoPoolPanel } from './components/DemoPoolPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
@@ -3762,6 +3763,7 @@ export default function App() {
       <WrappedNftPanel />
       <AgwMinerPanel />
       <OwnerEditPanel />
+      <AiInsightsPanel />
       <OfflineIndicator />
     </div>
   );
