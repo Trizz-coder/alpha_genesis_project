@@ -11,12 +11,23 @@ export interface ServerKeysStatus {
   /** Gate 2 readiness: server trading keys, NOT the Alpha AI Brain key. */
   tradingKeysConfigured: boolean;
   detail: string;
+  /** Unified zone config from the server; null = not checked yet (unknown, NOT unset). */
+  zone: {
+    mnemonicConfigured: boolean;
+    mnemonicValid: boolean;
+    counterpartyAddressConfigured: boolean;
+    counterpartyAddressValid: boolean;
+    hopAddress: string | null;
+    configReady: boolean;
+    summary: string;
+  } | null;
 }
 
 const RENDER_ENV_GROUP = 'Render Dashboard > alpha-genesis-env Environment Group';
 
 export function describeServerKeysStatus(
-  status: Omit<ServerKeysStatus, 'checked' | 'tradingKeysConfigured' | 'detail'>
+  status: Omit<ServerKeysStatus, 'checked' | 'tradingKeysConfigured' | 'detail' | 'zone'> &
+    Partial<Pick<ServerKeysStatus, 'zone'>>
 ): ServerKeysStatus {
   const present: string[] = [];
   const missing: string[] = [];
@@ -31,6 +42,7 @@ export function describeServerKeysStatus(
     : 'ALPHA_AI_API_KEY missing (Alpha AI Brain offline, does not block Gate 2).';
   return {
     ...status,
+    zone: status.zone ?? null,
     checked: true,
     tradingKeysConfigured,
     detail: tradingKeysConfigured
@@ -49,16 +61,42 @@ export const UNCHECKED_SERVER_KEYS: ServerKeysStatus = {
   accountsDatabaseConfigured: false,
   accountsConfigured: false,
   tradingKeysConfigured: false,
+  zone: null,
   detail: `Checking server keys in ${RENDER_ENV_GROUP}…`,
 };
 
+interface ZoneSummaryResponse {
+  mnemonicConfigured?: boolean;
+  mnemonicValid?: boolean;
+  counterpartyAddressConfigured?: boolean;
+  counterpartyAddressValid?: boolean;
+  hopAddress?: string | null;
+  configReady?: boolean;
+  summary?: string;
+}
+
+function parseZone(z: ZoneSummaryResponse | undefined): ServerKeysStatus['zone'] {
+  if (!z || typeof z.mnemonicConfigured !== 'boolean') return null;
+  return {
+    mnemonicConfigured: z.mnemonicConfigured,
+    mnemonicValid: Boolean(z.mnemonicValid),
+    counterpartyAddressConfigured: Boolean(z.counterpartyAddressConfigured),
+    counterpartyAddressValid: Boolean(z.counterpartyAddressValid),
+    hopAddress: z.hopAddress || null,
+    configReady: Boolean(z.configReady),
+    summary: z.summary || '',
+  };
+}
+
 interface KeysStatusResponse {
+  zone?: ZoneSummaryResponse;
   alphaSecretKeyConfigured?: boolean;
   ownerApiTokenConfigured?: boolean;
   alphaAiApiKeyConfigured?: boolean;
   accountsDatabaseConfigured?: boolean;
   accountsConfigured?: boolean;
   capabilities?: {
+    zone?: ZoneSummaryResponse;
     alphaSecretKeyConfigured?: boolean;
     ownerApiTokenConfigured?: boolean;
     alphaAiBrainReady?: boolean;
@@ -80,6 +118,7 @@ export async function fetchServerKeysStatus(init?: ApiRequestInit): Promise<Serv
       alphaAiApiKeyConfigured: Boolean(j.alphaAiApiKeyConfigured),
       accountsDatabaseConfigured: Boolean(j.accountsDatabaseConfigured),
       accountsConfigured: Boolean(j.accountsConfigured),
+      zone: parseZone(j.zone),
     });
   } catch {
     const j = await fetchJson<KeysStatusResponse>('/api/ops/capabilities', init);
@@ -89,6 +128,7 @@ export async function fetchServerKeysStatus(init?: ApiRequestInit): Promise<Serv
       alphaAiApiKeyConfigured: Boolean(j.capabilities?.alphaAiBrainReady),
       accountsDatabaseConfigured: Boolean(j.capabilities?.accountsDatabaseConfigured),
       accountsConfigured: Boolean(j.capabilities?.accountsConfigured),
+      zone: parseZone(j.capabilities?.zone),
     });
   }
 }

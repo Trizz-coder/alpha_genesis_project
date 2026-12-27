@@ -43,6 +43,51 @@ export function isPublicHttpsRpc(raw: string): boolean {
   } catch { return false; }
 }
 
+export type ZoneConfigState = 'unset' | 'set-invalid' | 'set-valid';
+
+export interface ZoneConfigSummaryInput {
+  mnemonicConfigured: boolean;
+  mnemonicValid: boolean;
+  counterpartyAddressConfigured: boolean;
+  counterpartyAddressValid: boolean;
+  hopAddress: string | null;
+  rpcConfigured: boolean;
+  rpcUrlValid: boolean;
+  publicRpcConfigured: boolean;
+}
+
+export interface ZoneConfigSummary extends ZoneConfigSummaryInput {
+  mnemonicState: ZoneConfigState;
+  counterpartyState: ZoneConfigState;
+  hopAddressConfigured: boolean;
+  /** Mnemonic + counterparty + derived hop are usable; RPC liveness is separate. */
+  configReady: boolean;
+  summary: string;
+}
+
+const stateOf = (configured: boolean, valid: boolean): ZoneConfigState =>
+  !configured ? 'unset' : valid ? 'set-valid' : 'set-invalid';
+
+/**
+ * The one truthful zone-config summary shared by /api/zone/status,
+ * /api/server/keys-status (Diagnostics) and /api/ops/capabilities.
+ * Before this, Diagnostics had no zone fields at all and the zone
+ * screen rendered a not-yet-loaded/failed fetch as "unset", so the
+ * same live env read as configured in one place and unset in another.
+ * Booleans + public hop address only — never secret values.
+ */
+export function buildZoneConfigSummary(i: ZoneConfigSummaryInput): ZoneConfigSummary {
+  const mnemonicState = stateOf(i.mnemonicConfigured, i.mnemonicValid);
+  const counterpartyState = stateOf(i.counterpartyAddressConfigured, i.counterpartyAddressValid);
+  const hopAddressConfigured = Boolean(i.hopAddress);
+  const configReady = mnemonicState === 'set-valid' && counterpartyState === 'set-valid' && hopAddressConfigured;
+  const rpc = i.rpcConfigured ? (i.rpcUrlValid ? 'set' : 'set-invalid') : 'unset (localhost default)';
+  return {
+    ...i, mnemonicState, counterpartyState, hopAddressConfigured, configReady,
+    summary: `ALPHA_ZONE_MNEMONIC=${mnemonicState}, ALPHA_ZONE_COUNTERPARTY_ADDRESS=${counterpartyState}, hop=${hopAddressConfigured ? i.hopAddress : 'unset'}, ALPHA_ZONE_RPC_URL=${rpc}, publicRpc=${i.publicRpcConfigured ? 'set' : 'unset'}. Values never shown.`,
+  };
+}
+
 export function mnemonicWordCountOk(mnemonic: string): boolean {
   const n = mnemonic.trim().split(/\s+/).filter(Boolean).length;
   return [12, 15, 18, 21, 24].includes(n);
@@ -73,7 +118,11 @@ export function buildZoneSteps(i: ZoneStepsInput): ZoneStep[] {
       status: configOk ? 'done' : 'blocked',
       detail: `mnemonic=${i.mnemonicConfigured ? (i.mnemonicValid ? 'set+valid' : 'set but invalid') : 'unset'}, counterparty=${i.counterpartyAddressConfigured ? (i.counterpartyAddressValid ? 'set+valid' : 'set but invalid') : 'unset'}, rpc=${i.rpcConfigured ? (i.rpcUrlValid ? 'set+valid' : 'set but invalid') : 'unset (localhost default)'}. Values never shown.`,
       travisAction: configOk ? null
-        : 'In Render > alpha-genesis-env add ALPHA_ZONE_MNEMONIC (Render only, never chat), ALPHA_ZONE_COUNTERPARTY_ADDRESS (alpha1...), ALPHA_ZONE_RPC_URL (https public RPC).' },
+        : `In Render > alpha-genesis-env fix only: ${[
+            !i.mnemonicConfigured ? 'add ALPHA_ZONE_MNEMONIC (Render only, never chat)' : !i.mnemonicValid ? 'replace ALPHA_ZONE_MNEMONIC with valid recovery words (Render only, never chat)' : null,
+            !i.counterpartyAddressConfigured ? 'add ALPHA_ZONE_COUNTERPARTY_ADDRESS (alpha1...)' : !i.counterpartyAddressValid ? 'fix ALPHA_ZONE_COUNTERPARTY_ADDRESS to a valid alpha1... address' : null,
+            !i.rpcConfigured ? 'add ALPHA_ZONE_RPC_URL (https public RPC)' : !i.rpcUrlValid ? 'fix ALPHA_ZONE_RPC_URL to a valid https public RPC URL' : null,
+          ].filter(Boolean).join('; ')}.` },
     { step: 7, title: 'Run one full IBC packet test',
       status: i.ibcTestTxHash ? 'done' : packetReady ? 'ready' : 'blocked',
       detail: i.ibcTestTxHash

@@ -111,6 +111,10 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
   const [showWorkbench, setShowWorkbench] = useState(false);
   const [activeProtocol, setActiveProtocol] = useState<'substrate' | 'ilp' | 'evm'>('substrate');
   const [zoneStatus, setZoneStatus] = useState<ZoneStatusResponse | null>(null);
+  // 'unknown' until the server actually answers: a loading/failed fetch
+  // must never render as mnemonic/counterparty/hop "unset" — that false
+  // unset contradicted /api/zone/status (set+valid, hop derived).
+  const [zoneStatusState, setZoneStatusState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadingZone, setLoadingZone] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [hopRecipient, setHopRecipient] = useState<string>(ALPHA_GENESIS_ZONE_INFO.zoneAccounts.testUser);
@@ -134,8 +138,9 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
         fetchJson<ZoneStatusResponse>('/api/zone/status').catch(() => null),
         fetchJson<{ tips?: RpcTipEntry[] }>('/api/crypto/rpc-tips').catch(() => null),
       ]);
-      if (data) {
+      if (data && data.hopSecrets) {
         setZoneStatus(data);
+        setZoneStatusState('ready');
         if (
           data.hopConfig?.counterpartyAddress &&
           isValidAlphaZoneAddress(data.hopConfig.counterpartyAddress)
@@ -146,8 +151,12 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
       if (tipsData && Array.isArray(tipsData.tips)) {
         setRpcTips(tipsData.tips);
       }
+      if (!data?.hopSecrets) {
+        // Keep last good status; without one this stays unknown.
+        setZoneStatusState((prev) => (prev === 'ready' ? 'ready' : 'error'));
+      }
     } catch {
-      // keep prior state cleanly
+      setZoneStatusState((prev) => (prev === 'ready' ? 'ready' : 'error'));
     } finally {
       setLoadingZone(false);
     }
@@ -155,6 +164,9 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
 
   useEffect(() => {
     void fetchZoneStatus();
+    const t = setInterval(() => void fetchZoneStatus(), 30000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleProbeCustomRpc = async () => {
@@ -962,8 +974,8 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                 <div>
                   Server Secrets (Step 6):{' '}
                   <span className="font-mono">
-                    ALPHA_ZONE_MNEMONIC={zoneStatus?.hopSecrets?.mnemonicConfigured ? 'configured' : 'unset'} ·{' '}
-                    ALPHA_ZONE_COUNTERPARTY_ADDRESS={zoneStatus?.hopSecrets?.counterpartyAddressConfigured ? 'configured' : 'unset'}
+                    ALPHA_ZONE_MNEMONIC={zoneStatusState !== 'ready' ? (zoneStatusState === 'loading' ? 'checking…' : 'unknown — status unreachable, not unset') : zoneStatus?.hopSecrets?.mnemonicConfigured ? (zoneStatus.hopSecrets.mnemonicValid ? 'configured (valid)' : 'configured (invalid)') : 'unset'} ·{' '}
+                    ALPHA_ZONE_COUNTERPARTY_ADDRESS={zoneStatusState !== 'ready' ? (zoneStatusState === 'loading' ? 'checking…' : 'unknown — status unreachable, not unset') : zoneStatus?.hopSecrets?.counterpartyAddressConfigured ? (zoneStatus.hopSecrets.counterpartyAddressValid ? 'configured (valid)' : 'configured (invalid)') : 'unset'}
                   </span>
                 </div>
                 {zoneStatus?.hopSecrets?.mnemonicConfigured && !zoneStatus?.hopSecrets?.hopZoneAddress && (
@@ -1059,7 +1071,11 @@ export const InterledgerZoneScreen: React.FC<InterledgerZoneScreenProps> = ({
                 <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                   {zoneStatus?.hopSecrets?.hopZoneAddress
                     ? `Hop: ${zoneStatus.hopSecrets.hopZoneAddress.slice(0, 11)}...`
-                    : 'Hop wallet unset'}
+                    : zoneStatusState === 'ready'
+                      ? 'Hop wallet unset'
+                      : zoneStatusState === 'loading'
+                        ? 'Hop wallet checking…'
+                        : 'Hop wallet unknown — status unreachable'}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

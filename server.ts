@@ -26,7 +26,7 @@ import { registerOperatorKrakenRoutes } from './server/operatorKraken.ts';
 import { registerWrappedNftRoutes } from './server/wrappedNfts.ts';
 import { registerAgwMinerRoutes } from './server/agwMiner.ts';
 import { registerOwnerEditRoutes } from './server/ownerEdit.ts';
-import { buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneStepsInput } from './server/zoneSteps.ts';
+import { buildZoneConfigSummary, buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneConfigSummary, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
 import { AlphaGenesisIlpRouter } from './ilp/alphaGenesisIlpRouter.ts';
@@ -1523,7 +1523,16 @@ async function startServer() {
   });
 
   // Alpha Genesis Zone Chain Info, RPC Probe, Balance & IBC Hop Routes
-  async function zoneStepsContext() {
+  // ONE zone-config reader for every status surface (/api/zone/status,
+  // /api/server/keys-status for Diagnostics, /api/ops/capabilities).
+  // Same env names, same derivation, same summary — surfaces cannot
+  // disagree about configured/valid/hop again. No RPC probe here, so
+  // Diagnostics stays fast; liveness is layered on by zoneStepsContext.
+  async function zoneConfigSummary(): Promise<{
+    serverHop: ReturnType<typeof loadServerZoneHopConfig>;
+    mnemonic: string; hopAddress: string | null; publicRpcUrl: string | null;
+    summary: ZoneConfigSummary;
+  }> {
     const serverHop = loadServerZoneHopConfig();
     const mnemonic = process.env.ALPHA_ZONE_MNEMONIC?.trim() || '';
     let derived: string | null = null;
@@ -1534,6 +1543,20 @@ async function startServer() {
     const hopAddress = derived || (isValidAlphaZoneAddress(envHop) ? envHop : null);
     const publicRpcUrl = process.env.ALPHA_ZONE_PUBLIC_RPC_URL?.trim() ||
       (isPublicHttpsRpc(serverHop.rpcUrl) ? serverHop.rpcUrl : null);
+    const summary = buildZoneConfigSummary({
+      mnemonicConfigured: Boolean(mnemonic), mnemonicValid: Boolean(derived),
+      counterpartyAddressConfigured: Boolean(serverHop.counterpartyAddress),
+      counterpartyAddressValid: isValidAlphaZoneAddress(serverHop.counterpartyAddress),
+      hopAddress,
+      rpcConfigured: Boolean(process.env.ALPHA_ZONE_RPC_URL?.trim()),
+      rpcUrlValid: validateRpcTunnelUrl(serverHop.rpcUrl).valid,
+      publicRpcConfigured: Boolean(publicRpcUrl),
+    });
+    return { serverHop, mnemonic, hopAddress, publicRpcUrl, summary };
+  }
+
+  async function zoneStepsContext() {
+    const { serverHop, mnemonic, hopAddress, publicRpcUrl, summary } = await zoneConfigSummary();
     const [zoneRpcStatus, counterpartyRpcStatus, publicRpcStatus] = await Promise.all([
       probeTendermintRpcStatus(serverHop.rpcUrl),
       probeTendermintRpcStatus(serverHop.counterpartyRpcUrl),
@@ -1550,18 +1573,18 @@ async function startServer() {
       ? process.env.ALPHA_ZONE_MIN_HOP_BALANCE!.trim() : '1000';
     const input: ZoneStepsInput = {
       hopAddress, hopAddressValid: Boolean(hopAddress),
-      mnemonicConfigured: Boolean(mnemonic), mnemonicValid: Boolean(derived),
-      counterpartyAddressConfigured: Boolean(serverHop.counterpartyAddress),
-      counterpartyAddressValid: isValidAlphaZoneAddress(serverHop.counterpartyAddress),
-      rpcConfigured: Boolean(process.env.ALPHA_ZONE_RPC_URL?.trim()),
-      rpcUrlValid: validateRpcTunnelUrl(serverHop.rpcUrl).valid,
+      mnemonicConfigured: summary.mnemonicConfigured, mnemonicValid: summary.mnemonicValid,
+      counterpartyAddressConfigured: summary.counterpartyAddressConfigured,
+      counterpartyAddressValid: summary.counterpartyAddressValid,
+      rpcConfigured: summary.rpcConfigured,
+      rpcUrlValid: summary.rpcUrlValid,
       rpcLive: zoneRpcStatus.live, rpcNetwork: zoneRpcStatus.network,
       expectedChainId: serverHop.chainId, counterpartyRpcLive: counterpartyRpcStatus.live,
       publicRpcConfigured: Boolean(publicRpcUrl), publicRpcUrl, publicRpcLive: publicLive,
       balanceChecked, balanceAmount, minBalance, denom: serverHop.denom,
       ibcTestTxHash: process.env.ALPHA_ZONE_IBC_TEST_TX_HASH?.trim() || null,
     };
-    return { serverHop, mnemonic, hopAddress, zoneRpcStatus, counterpartyRpcStatus, publicRpcStatus, input, steps: buildZoneSteps(input) };
+    return { serverHop, mnemonic, hopAddress, summary, zoneRpcStatus, counterpartyRpcStatus, publicRpcStatus, input, steps: buildZoneSteps(input) };
   }
 
   app.get('/api/zone/status', async (_req, res) => {
@@ -1576,6 +1599,7 @@ async function startServer() {
         counterpartyAddress: serverHop.counterpartyAddress, counterpartyChainId: serverHop.counterpartyChainId,
         counterpartyRpcUrl: serverHop.counterpartyRpcUrl, ibcVoucherDenom: serverHop.ibcVoucherDenom,
         publicRpcUrl: input.publicRpcUrl },
+      zoneConfig: ctx.summary,
       hopSecrets: { mnemonicConfigured: input.mnemonicConfigured, mnemonicValid: input.mnemonicValid,
         counterpartyAddressConfigured: input.counterpartyAddressConfigured,
         counterpartyAddressValid: input.counterpartyAddressValid, hopZoneAddress: ctx.hopAddress },
@@ -1785,7 +1809,8 @@ async function startServer() {
   // Server key readiness for Trading Bots Gate 2: configured booleans only,
   // never values. Gate 2 = ALPHA_SECRET_KEY + OWNER_API_TOKEN; ALPHA_AI_API_KEY
   // is AI-only and must not lock trading gates.
-  app.get('/api/server/keys-status', (_req, res) => {
+  app.get('/api/server/keys-status', async (_req, res) => {
+    const zone = (await zoneConfigSummary()).summary;
     const alphaSecretKeyConfigured = Boolean(process.env.ALPHA_SECRET_KEY?.trim());
     const ownerApiTokenConfigured = Boolean(process.env.OWNER_API_TOKEN?.trim());
     const alphaAiApiKeyConfigured = Boolean(process.env.ALPHA_AI_API_KEY?.trim());
@@ -1814,6 +1839,15 @@ async function startServer() {
         } catch { return false; }
       })(),
       si: siKeysStatus(),
+      // Same unified zone summary as /api/zone/status — Diagnostics
+      // must never report mnemonic/counterparty/hop differently.
+      zone,
+      alphaZoneMnemonicConfigured: zone.mnemonicConfigured,
+      alphaZoneMnemonicValid: zone.mnemonicValid,
+      alphaZoneCounterpartyAddressConfigured: zone.counterpartyAddressConfigured,
+      alphaZoneCounterpartyAddressValid: zone.counterpartyAddressValid,
+      alphaZoneHopAddress: zone.hopAddress,
+      alphaZoneConfigReady: zone.configReady,
       secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     });
   });
@@ -3429,7 +3463,7 @@ async function startServer() {
     };
   }
 
-  function getIntegrationCapabilities() {
+  async function getIntegrationCapabilities() {
     const alphaAiBrainReady = Boolean(process.env.ALPHA_AI_API_KEY?.trim());
     const alphaPublishableKeyConfigured = Boolean(process.env.VITE_ALPHA_PUBLISHABLE_KEY?.trim());
     const alphaSecretKeyConfigured = Boolean(process.env.ALPHA_SECRET_KEY?.trim());
@@ -3440,6 +3474,7 @@ async function startServer() {
     const mercuryoReady = Boolean(normalizeMercuryoWidgetId(process.env.MERCURYO_WIDGET_ID));
 
     const alphaZoneHop = loadServerZoneHopConfig();
+    const zone = (await zoneConfigSummary()).summary;
 
     const optionalPartnerSecretsNeeded: string[] = [];
     if (!accountsDatabaseConfigured()) optionalPartnerSecretsNeeded.push('DATABASE_URL');
@@ -3451,8 +3486,8 @@ async function startServer() {
     if (!krakenWithdrawKeyReady) optionalPartnerSecretsNeeded.push('KRAKEN_WITHDRAW_KEY_NAME');
     if (!banxaReady) optionalPartnerSecretsNeeded.push('BANXA_SUBDOMAIN');
     if (!mercuryoReady) optionalPartnerSecretsNeeded.push('MERCURYO_WIDGET_ID');
-    if (!alphaZoneHop.mnemonicConfigured) optionalPartnerSecretsNeeded.push('ALPHA_ZONE_MNEMONIC');
-    if (!alphaZoneHop.counterpartyAddress) optionalPartnerSecretsNeeded.push('ALPHA_ZONE_COUNTERPARTY_ADDRESS');
+    if (!zone.mnemonicConfigured) optionalPartnerSecretsNeeded.push('ALPHA_ZONE_MNEMONIC');
+    if (!zone.counterpartyAddressConfigured) optionalPartnerSecretsNeeded.push('ALPHA_ZONE_COUNTERPARTY_ADDRESS');
 
     return {
       alphaAiBrainReady,
@@ -3468,9 +3503,16 @@ async function startServer() {
       banxaReady,
       mercuryoReady,
       alphaZoneRpcUrl: alphaZoneHop.rpcUrl,
-      alphaZoneMnemonicConfigured: alphaZoneHop.mnemonicConfigured,
-      alphaZoneCounterpartyAddressConfigured: Boolean(alphaZoneHop.counterpartyAddress),
-      alphaZoneReady: alphaZoneHop.mnemonicConfigured && Boolean(alphaZoneHop.counterpartyAddress),
+      // Unified with /api/zone/status + keys-status (validity + hop,
+      // not mere presence: a set-but-invalid mnemonic is not ready).
+      zone,
+      alphaZoneMnemonicConfigured: zone.mnemonicConfigured,
+      alphaZoneMnemonicValid: zone.mnemonicValid,
+      alphaZoneCounterpartyAddressConfigured: zone.counterpartyAddressConfigured,
+      alphaZoneCounterpartyAddressValid: zone.counterpartyAddressValid,
+      alphaZoneHopAddress: zone.hopAddress,
+      alphaZoneRpcConfigured: zone.rpcConfigured,
+      alphaZoneReady: zone.configReady,
       optionalPartnerSecretsNeeded,
       secretsLocation: 'Render Dashboard > alpha-genesis-env Environment Group',
     };
@@ -3597,7 +3639,7 @@ async function startServer() {
       }
     }
 
-    const capabilities = getIntegrationCapabilities();
+    const capabilities = await getIntegrationCapabilities();
     if (!capabilities.alphaAiBrainReady) {
       details.push('Warning: ALPHA_AI_API_KEY is not configured in Render Dashboard > alpha-genesis-env Environment Group. Alpha AI Brain is offline until Travis adds it; paper/rules systems keep running.');
     } else {
@@ -3608,6 +3650,7 @@ async function startServer() {
         ? 'Kraken Live CAD Cash-Out API keys: Configured in server Secrets.'
         : 'Kraken Live CAD Cash-Out keys: Not set in Settings > Secrets (Paper Cash-Out mode active).'
     );
+    details.push(`Alpha Genesis Zone config: ${capabilities.zone.summary}`);
     details.push(
       capabilities.banxaReady || capabilities.mercuryoReady
         ? `Fiat On-Ramp Partner: ${[capabilities.banxaReady ? 'Banxa' : null, capabilities.mercuryoReady ? 'Mercuryo' : null].filter(Boolean).join(' & ')} configured.`
@@ -3632,11 +3675,12 @@ async function startServer() {
   }
 
   // Safe non-secret readiness summary for backend integrations & Secrets status
-  app.get('/api/ops/capabilities', (_req, res) => {
+  app.get('/api/ops/capabilities', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       checkedAt: new Date().toISOString(),
-      capabilities: getIntegrationCapabilities(),
+      capabilities: await getIntegrationCapabilities(),
     });
   });
 

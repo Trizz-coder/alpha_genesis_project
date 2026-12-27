@@ -213,6 +213,14 @@ export const DiagnosticsScreen: React.FC<DiagnosticsScreenProps> = ({
                   ? 'Configured in Render env group'
                   : 'Missing in Render env group'}
             </div>
+            <div>
+              Alpha Genesis Zone:{' '}
+              {!serverKeys.checked
+                ? 'Checking...'
+                : serverKeys.zone
+                  ? serverKeys.zone.summary
+                  : 'Status unknown — server did not report zone config (not the same as unset)'}
+            </div>
             <div>Stocks check: {stocksStatus.lastFetchedAt ? new Date(stocksStatus.lastFetchedAt).toLocaleTimeString('en-US', { hour12: false }) : 'Pending'}</div>
           </div>
         </div>
