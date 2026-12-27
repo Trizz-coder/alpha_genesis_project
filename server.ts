@@ -430,10 +430,13 @@ async function alphaAiChatCompletion(params: {
  * known free vision models are tried before giving up. Every failure is
  * collected and reported honestly — never a fabricated plan.
  */
+// Verified against OpenRouter's model list Dec 27, 2026 (image input, $0).
+// Older free vision slugs (gemma-3, qwen2.5-vl, llama-3.2-vision) now 404.
 const ALPHA_AI_VISION_FALLBACK_MODELS = [
-  'google/gemma-3-27b-it:free',
-  'qwen/qwen2.5-vl-72b-instruct:free',
-  'meta-llama/llama-3.2-11b-vision-instruct:free',
+  'google/gemma-4-31b-it:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
 ];
 
 async function alphaAiVisionCompletion(params: {
@@ -456,11 +459,14 @@ async function alphaAiVisionCompletion(params: {
   ];
   const attempts: AlphaAiCompletion['providerAttempts'] = [];
   for (const provider of providers) {
-    const models = [provider.model];
+    let models = [provider.model];
     if (provider.id === 'openrouter') {
-      for (const m of ALPHA_AI_VISION_FALLBACK_MODELS) {
-        if (!models.includes(m)) models.push(m);
-      }
+      // The free router can pick a slow/text-only route for images, so for
+      // vision try known free vision models first and the router last. A
+      // custom configured model (e.g. paid vision) still goes first.
+      models = provider.model === 'openrouter/free'
+        ? [...ALPHA_AI_VISION_FALLBACK_MODELS, provider.model]
+        : [provider.model, ...ALPHA_AI_VISION_FALLBACK_MODELS.filter((m) => m !== provider.model)];
     }
     for (const model of models) {
       try {
