@@ -189,9 +189,13 @@ export function alphaAiPersona(): string {
   ].join('\n');
 }
 
+type AlphaAiContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 interface AlphaAiMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
+  content: string | AlphaAiContentPart[] | null;
   tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
   tool_call_id?: string;
   name?: string;
@@ -415,6 +419,75 @@ async function alphaAiChatCompletion(params: {
       'Check the AI keys in Render Dashboard > alpha-genesis-env Environment Group ' +
       '(GEMINI_API_KEY / ALPHA_AI_API_KEY), or try again in a minute. No charge was made.',
     { code: 'AI_PROVIDERS_UNAVAILABLE', providers: attempts },
+  );
+}
+
+/**
+ * Vision completion for AI Chart Scan: same provider chain and env keys as
+ * AI Brain chat (GEMINI_API_KEY first, then ALPHA_AI_API_KEY / OpenRouter),
+ * with the screenshot sent as an image_url data URL. If the configured
+ * OpenRouter model cannot see images (e.g. a text-only free-router pick),
+ * known free vision models are tried before giving up. Every failure is
+ * collected and reported honestly — never a fabricated plan.
+ */
+const ALPHA_AI_VISION_FALLBACK_MODELS = [
+  'google/gemma-3-27b-it:free',
+  'qwen/qwen2.5-vl-72b-instruct:free',
+  'meta-llama/llama-3.2-11b-vision-instruct:free',
+];
+
+async function alphaAiVisionCompletion(params: {
+  imageDataUrl: string;
+  prompt: string;
+}): Promise<AlphaAiCompletion> {
+  const providers = alphaAiProviders();
+  if (providers.length === 0) {
+    throw new AlphaAiHttpError(503, ALPHA_AI_NOT_CONFIGURED, { code: 'AI_NOT_CONFIGURED' });
+  }
+  const messages: AlphaAiMessage[] = [
+    { role: 'system', content: alphaAiPersona() },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: params.prompt },
+        { type: 'image_url', image_url: { url: params.imageDataUrl } },
+      ],
+    },
+  ];
+  const attempts: AlphaAiCompletion['providerAttempts'] = [];
+  for (const provider of providers) {
+    const models = [provider.model];
+    if (provider.id === 'openrouter') {
+      for (const m of ALPHA_AI_VISION_FALLBACK_MODELS) {
+        if (!models.includes(m)) models.push(m);
+      }
+    }
+    for (const model of models) {
+      try {
+        const result = await alphaAiProviderAttempt(
+          { ...provider, model, timeoutMs: Math.max(provider.timeoutMs, 60_000) },
+          { messages, temperature: 0.2 },
+        );
+        attempts.push({ provider: provider.id, model: result.model, ok: true });
+        return {
+          ...result,
+          provider: provider.id,
+          fallbackUsed: attempts.length > 1,
+          providerAttempts: attempts,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : `${provider.label} (${model}) failed.`;
+        attempts.push({ provider: provider.id, model, ok: false, error: message });
+        console.error(`[ai-chart-scan] ${message} — trying next vision model/provider`);
+      }
+    }
+  }
+  throw new AlphaAiHttpError(
+    503,
+    `AI Chart Scan unavailable right now — no vision model answered. ${attempts.map((a) => a.error).join(' ')} ` +
+      'Check the AI keys in Render Dashboard > alpha-genesis-env Environment Group ' +
+      '(GEMINI_API_KEY / ALPHA_AI_API_KEY), or try again in a minute. No plan was generated and no charge was made.',
+    { code: 'AI_VISION_UNAVAILABLE', providers: attempts },
   );
 }
 
@@ -2453,6 +2526,79 @@ async function startServer() {
   });
 
   app.use('/api/ai/chat', aiChatRouter);
+
+  // AI Chart Scan: screenshot in, structured game plan out. Travis's own
+  // version of the chart-scan workflow (Dec 27, 2026) — no third-party
+  // scan service. Image is size-capped and type-checked, sent server-side
+  // to the AI Brain vision providers, never stored. Honest labels: AI
+  // reading of a screenshot only, not financial advice, no trade placed,
+  // Gate 3 / live trading unchanged.
+  app.post('/api/ai/chart-scan', async (req, res) => {
+    try {
+      if (!alphaAiConfigured()) {
+        res.status(503).json({ ok: false, error: ALPHA_AI_NOT_CONFIGURED });
+        return;
+      }
+      const body = (req.body || {}) as { imageDataUrl?: unknown; note?: unknown };
+      const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+      const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(imageDataUrl);
+      if (!match) {
+        res.status(400).json({
+          ok: false,
+          error: 'Send a chart screenshot as a PNG, JPG or WebP image (upload, paste, or Screenshot chart in app).',
+        });
+        return;
+      }
+      // ~4 MB of image bytes once base64-decoded.
+      if (match[2].length > 5_600_000) {
+        res.status(413).json({
+          ok: false,
+          error: 'That screenshot is too large (max about 4 MB). Crop it to the chart and try again.',
+        });
+        return;
+      }
+      const allowance = await consumeAiAllowance(req, 'ai');
+      if (!allowance.ok) {
+        res.status(429).json({ ok: false, error: allowance.error, plan: allowance.plan, limit: allowance.limit });
+        return;
+      }
+      const prompt = [
+        'Scan the attached chart screenshot and give a full trading game plan.',
+        note ? `Trader note (may name the ticker/timeframe): ${note}` : '',
+        'Use ONLY what is visible in the image. If the ticker, timeframe or prices are not readable, say "not visible" — never invent numbers. Any level you estimate from the axis must be labelled an estimate.',
+        'If the image is not a price chart, or is too blurry/cropped to read, say so plainly and stop — do not invent a plan.',
+        'Reply in exactly these sections, plain language, no hype:',
+        'WHAT I SEE — ticker/timeframe if visible, trend direction, market structure (higher highs/lows, range, breakout), key support and resistance levels, momentum/indicator reads if visible.',
+        'BIAS — one of: Bullish / Bearish / Sideways / Wait. One sentence why.',
+        'GAME PLAN — possible entry zone, stop loss, profit targets (T1, T2), and the resulting risk/reward. If bias is Wait/Sideways, say what trigger would change that instead of forcing a trade.',
+        'INVALIDATION — "This plan is wrong if ..." with the exact level or event.',
+        'POSITION SIZE & RISK — caution in plain words: risk only a small fixed % per idea, paper/demo first, screenshot analysis can misread levels.',
+        'Never promise profit or win rate. This is AI analysis of a screenshot only, not financial advice, and no trade is being placed.',
+      ].filter(Boolean).join('\n');
+      const result = await alphaAiVisionCompletion({ imageDataUrl, prompt });
+      res.json({
+        ok: true,
+        plan: result.text,
+        provider: result.provider,
+        model: result.model,
+        fallbackUsed: result.fallbackUsed,
+        disclaimer:
+          'AI analysis of a screenshot only — not financial advice. No profit promises, no trade placed. Paper/demo context; Gate 3 live trading stays OFF.',
+      });
+    } catch (err) {
+      const parsed = parseAlphaAiHttpError(
+        err,
+        'AI Chart Scan unavailable right now. No plan was generated — try again in a minute.',
+      );
+      res.status(parsed.statusCode).json({
+        ok: false,
+        error: parsed.message,
+        ...(parsed.code ? { code: parsed.code } : {}),
+        ...(parsed.providers ? { providers: parsed.providers } : {}),
+      });
+    }
+  });
 
   // Voice-to-Text Transcription via Alpha AI Brain provider (OpenAI-compatible)
   app.post('/api/ai/transcribe', async (req, res) => {
