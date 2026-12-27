@@ -437,6 +437,7 @@ const ALPHA_AI_VISION_FALLBACK_MODELS = [
   'google/gemma-4-26b-a4b-it:free',
   'nvidia/nemotron-3.5-super-vl:free',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'particle-ai/particle-1:free',
 ];
 
 async function alphaAiVisionCompletion(params: {
