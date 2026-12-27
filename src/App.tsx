@@ -20,6 +20,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Sliders,
+  Sparkles,
   Stethoscope,
   Sun,
   Vote,
@@ -61,6 +62,10 @@ import { AgwMinerPanel } from './components/AgwMinerPanel';
 import { OwnerEditPanel } from './components/OwnerEditPanel';
 import { AiInsightsPanel } from './components/AiInsightsPanel';
 import { ChartScanPanel } from './components/ChartScanPanel';
+import {
+  QuantumOracleHomeCard,
+  QuantumOraclePortal,
+} from './components/QuantumOraclePortal';
 import { OwnerAnalyticsPanel } from './components/OwnerAnalyticsPanel';
 import { DemoPoolPanel } from './components/DemoPoolPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
@@ -235,6 +240,7 @@ import type { CashOutJob, CashOutServiceStatus } from './types/cashOut';
 
 type RuntimeLayer =
   | 'website'
+  | 'quantum-oracle'
   | 'wallet'
   | 'cash_out_invest'
   | 'ops_doctor'
@@ -262,7 +268,7 @@ const DEFAULT_MARKETS: MarketAsset[] = [
   { symbol: 'AGW', name: 'Alpha Genesis Wrapped', priceUsd: 3340, change24h: 1.64, marketCapUsd: 482000000, volume24hUsd: 32500000, chain: 'EVM + Substrate + ILP' },
 ];
 
-const VALID_RUNTIME_LAYERS: RuntimeLayer[] = ['website','wallet','cash_out_invest','ops_doctor','si_agents','growth','analytics','stocks','bots','agw_wrap','diagnostics','interledger_zone','crypto','substrate','ilp','evm'];
+const VALID_RUNTIME_LAYERS: RuntimeLayer[] = ['website','quantum-oracle','wallet','cash_out_invest','ops_doctor','si_agents','growth','analytics','stocks','bots','agw_wrap','diagnostics','interledger_zone','crypto','substrate','ilp','evm'];
 function layerFromHash(): RuntimeLayer {
   if (typeof window === 'undefined') return 'website';
   const h = window.location.hash.replace(/^#\/?/, '') as RuntimeLayer;
@@ -1879,6 +1885,8 @@ export default function App() {
   const navItems: { id: SectionId; label: string; icon: typeof ArrowDownUp }[] =
     layer === 'website'
       ? [{ id: 'vault', label: 'Portal & Markets', icon: Globe }]
+      : layer === 'quantum-oracle'
+        ? [{ id: 'vault', label: 'Quantum Oracle Suite', icon: Sparkles }]
       : layer === 'wallet'
         ? [{ id: 'vault', label: 'Multi-Chain HD Wallet', icon: Wallet }]
         : layer === 'ops_doctor'
@@ -1932,6 +1940,8 @@ export default function App() {
   const layerLabel =
     layer === 'website'
       ? 'Website & Markets'
+      : layer === 'quantum-oracle'
+        ? 'Quantum Oracle Suite'
       : layer === 'wallet'
         ? genesisKeyWalletIdentity.name
         : layer === 'cash_out_invest'
@@ -2081,6 +2091,7 @@ export default function App() {
 
   const VALID_LAYERS: RuntimeLayer[] = [
     'website',
+    'quantum-oracle',
     'wallet',
     'cash_out_invest',
     'interledger_zone',
@@ -2500,6 +2511,7 @@ export default function App() {
 
   const layerMenuItems: { id: RuntimeLayer; label: string }[] = [
     { id: 'website', label: 'Website & Markets' },
+    { id: 'quantum-oracle', label: 'Quantum Oracle Suite' },
     { id: 'wallet', label: genesisKeyWalletIdentity.name },
     { id: 'cash_out_invest', label: 'Cash Out & Invest' },
     { id: 'interledger_zone', label: 'Interledger Trading Zone' },
@@ -2606,6 +2618,8 @@ export default function App() {
             <div className="font-mono">
               {layer === 'website'
                 ? `${marketSource !== 'offline-reference' ? 'CoinGecko Live' : 'Local Reference'} · 7 pairs`
+                : layer === 'quantum-oracle'
+                  ? 'Separate Oracle service · linked portal'
                 : layer === 'wallet'
                   ? connectedWalletAddresses
                     ? `${shortAddr(connectedWalletAddresses.ethereum.address)} · 6 chains`
@@ -2858,6 +2872,19 @@ export default function App() {
 
           {/* WEBSITE & MARKETS PORTAL — kept mounted across tab switches so chart/candles are never destroyed */}
           <div className={layer === 'website' ? 'block' : 'hidden'}>
+            <QuantumOracleHomeCard
+              onOpen={() => {
+                setLayer('quantum-oracle');
+                setSection('vault');
+                setScenarioNotice(null);
+              }}
+              onOpenAlpha={() => {
+                document
+                  .getElementById('alpha-genesis-home-sections')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
+            <div id="alpha-genesis-home-sections" className="scroll-mt-24" aria-hidden="true" />
             <CryptoWebsitePortal
               markets={effectiveMarkets}
               agwBasketLive={agwBasketLive}
@@ -2992,6 +3019,18 @@ export default function App() {
               onVerifyProtocolStack={() => void runVerifyReservesAndSettlement({ fixIssues: true })}
             />
           </div>
+
+          {/* QUANTUM ORACLE SUITE — unified portal section (#quantum-oracle).
+              Oracle stays its own live service/backend; this links + embeds it. */}
+          {layer === 'quantum-oracle' && (
+            <QuantumOraclePortal
+              onBackHome={() => {
+                setLayer('website');
+                setSection('vault');
+                setScenarioNotice(null);
+              }}
+            />
+          )}
 
           {/* UNIVERSAL HD MULTI-CHAIN WALLET — kept mounted in memory while unlocked; wiped on lock/refresh */}
           <div className={layer === 'wallet' ? 'block' : 'hidden'}>
