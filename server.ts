@@ -433,11 +433,13 @@ async function alphaAiChatCompletion(params: {
 // Verified against OpenRouter's model list Dec 27, 2026 (image input, $0).
 // Older free vision slugs (gemma-3, qwen2.5-vl, llama-3.2-vision) now 404.
 const ALPHA_AI_VISION_FALLBACK_MODELS = [
+  // particle-1 answered a live chart scan Dec 27, 2026 while the gemma-4
+  // free routes were 429ing and nemotron routes 503/timed out — first.
+  'particle-ai/particle-1:free',
   'google/gemma-4-31b-it:free',
   'google/gemma-4-26b-a4b-it:free',
   'nvidia/nemotron-3.5-super-vl:free',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-  'particle-ai/particle-1:free',
 ];
 
 async function alphaAiVisionCompletion(params: {
