@@ -15,6 +15,20 @@ interface LeaderboardEntry {
   updatedAt: string;
 }
 
+interface CheckoutTier {
+  id: 'pro' | 'operator';
+  name: string;
+  priceCadMonthly: number;
+  checkoutReady: boolean;
+}
+
+interface CheckoutStatus {
+  checkoutReady: boolean;
+  tiers: CheckoutTier[];
+  missingEnvNames: string[];
+  disclaimer: string;
+}
+
 interface PremiumStatus {
   plan: 'free' | 'premium' | 'owner';
   signedIn: boolean;
@@ -68,19 +82,23 @@ export function GrowthPanel({
 
   // Premium
   const [premium, setPremium] = useState<PremiumStatus | null>(null);
+  const [checkout, setCheckout] = useState<CheckoutStatus | null>(null);
+  const [payingTier, setPayingTier] = useState<string | null>(null);
   const [planEmail, setPlanEmail] = useState('');
   const [planChoice, setPlanChoice] = useState<'free' | 'premium' | 'owner'>('premium');
 
   const refresh = useCallback(async () => {
     try {
-      const [stats, board, prem] = await Promise.all([
+      const [stats, board, prem, checkoutStatus] = await Promise.all([
         growthFetch('/api/waitlist/stats').catch(() => null),
         growthFetch('/api/leaderboard').catch(() => null),
         growthFetch('/api/premium/status').catch(() => null),
+        growthFetch('/api/premium/checkout/status').catch(() => null),
       ]);
       if (stats) setWaitlistCount(stats.count);
       if (board) setEntries(board.entries || []);
       if (prem) setPremium(prem);
+      if (checkoutStatus) setCheckout(checkoutStatus);
     } catch {
       // Panels show their own empty states.
     }
@@ -89,8 +107,28 @@ export function GrowthPanel({
   useEffect(() => {
     void refresh();
     // Prefill referral code from ?ref=CODE links.
-    const ref = new URLSearchParams(window.location.search).get('ref');
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('ref');
     if (ref) setNotice(`Referral code ${ref.toUpperCase()} will be credited when you join.`);
+    const checkoutResult = params.get('checkout');
+    if (checkoutResult === 'success') {
+      setNotice(
+        'Payment received by Stripe — premium turns on as soon as Stripe confirms it here. ' +
+          'Premium payment — not a trading deposit. Paper/demo trading stays paper/demo.'
+      );
+    } else if (checkoutResult === 'cancelled') {
+      setNotice('Checkout cancelled — no payment was taken.');
+    }
+    if (checkoutResult) {
+      params.delete('checkout');
+      params.delete('tier');
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+      );
+    }
   }, [refresh]);
 
   const joinWaitlist = async () => {
@@ -131,13 +169,42 @@ export function GrowthPanel({
     }
   };
 
-  const upgrade = async () => {
+  const upgrade = async (tier: 'pro' | 'operator') => {
     setError(null);
+    setPayingTier(tier);
     try {
-      const data = await growthFetch('/api/premium/checkout', { method: 'POST', body: '{}' });
-      if (data.url) window.location.href = data.url;
+      const data = await growthFetch('/api/premium/checkout/session', {
+        method: 'POST',
+        body: JSON.stringify({ tier }),
+      });
+      const url = data.checkoutUrl || data.url;
+      if (url) {
+        window.location.href = url;
+        return;
+      }
+      throw new Error('Stripe did not return a checkout page. No payment was taken.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Checkout unavailable.');
+      setPayingTier(null);
+    }
+  };
+
+  const openPortal = async () => {
+    setError(null);
+    setPayingTier('portal');
+    try {
+      const data = await growthFetch('/api/premium/portal', {
+        method: 'POST',
+        body: '{}',
+      });
+      if (data.portalUrl) {
+        window.location.href = data.portalUrl;
+        return;
+      }
+      throw new Error('Stripe did not return a portal page.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Customer portal unavailable.');
+      setPayingTier(null);
     }
   };
 
@@ -283,15 +350,56 @@ export function GrowthPanel({
             <li>Premium: {premium.limits.premiumAiDaily} AI chats/day, {premium.limits.premiumAgentDaily} agent runs/day</li>
           </ul>
         )}
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          Premium payment — not a trading deposit. Paper/demo trading stays paper/demo.
+        </p>
+        {checkout && !checkout.checkoutReady && (
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+            Stripe payments are not turned on yet — no payment is taken in the app.
+            {isOwner && checkout.missingEnvNames.length > 0
+              ? ` Owner setup still needs in Render alpha-genesis-env: ${checkout.missingEnvNames.join(', ')}.`
+              : ''}
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap gap-3">
           {alphaUser ? (
-            <button className={btn} onClick={() => void upgrade()}>
-              {premium?.stripeConfigured ? 'Upgrade to Premium' : 'Upgrade (payments not set up yet)'}
-            </button>
+            <>
+              <button
+                className={btn}
+                disabled={payingTier !== null}
+                onClick={() => void upgrade('pro')}
+              >
+                {payingTier === 'pro'
+                  ? 'Opening Stripe…'
+                  : 'Alpha Pro — $19 CAD/month'}
+              </button>
+              <button
+                className={btn}
+                disabled={payingTier !== null}
+                onClick={() => void upgrade('operator')}
+              >
+                {payingTier === 'operator'
+                  ? 'Opening Stripe…'
+                  : 'Operator — $49 CAD/month'}
+              </button>
+              <button
+                className={btn}
+                disabled={payingTier !== null}
+                onClick={() => void openPortal()}
+              >
+                {payingTier === 'portal'
+                  ? 'Opening Stripe…'
+                  : 'Manage / cancel subscription'}
+              </button>
+            </>
           ) : (
             <button className={btn} onClick={onOpenAccount}>Sign in to upgrade</button>
           )}
         </div>
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+          You pay on Stripe's hosted checkout page — card details never touch Alpha Genesis.
+          Cancel anytime in the Stripe customer portal.
+        </p>
         {isOwner && (
           <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
             <h3 className="text-sm font-bold">Owner: set a user's plan</h3>
