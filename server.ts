@@ -27,6 +27,7 @@ import { registerWrappedNftRoutes } from './server/wrappedNfts.ts';
 import { registerAgwMinerRoutes } from './server/agwMiner.ts';
 import { registerOwnerEditRoutes } from './server/ownerEdit.ts';
 import { buildZoneConfigSummary, buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneConfigSummary, type ZoneStepsInput } from './server/zoneSteps.ts';
+import { alphaAiProviderOrder, isFreeAlphaAiModel } from './server/alphaAiProviderOrder.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
 import { Keyring } from '@polkadot/keyring';
 import { AlphaGenesisIlpRouter } from './ilp/alphaGenesisIlpRouter.ts';
@@ -127,15 +128,20 @@ let hardenedRouter = new AlphaGenesisIlpRouter(createServerAdapter(), currentSpr
 // Travis Bartlett / Northwave Automation own the persona, data, tools and
 // guardrails; the model engine underneath is replaceable via env vars
 // (server-side only, Render alpha-genesis-env group; values never logged):
-//   1. GEMINI_API_KEY (optional primary; GEMINI_MODEL overrides the default
-//      gemini-2.5-flash). If it is invalid, errors, aborts or times out, the
-//      request automatically falls back to provider 2 — an invalid Gemini
-//      key can no longer take the AI Brain down (Dec 2026 bug: 400
-//      "API key not valid" / 502 "This operation was aborted", no fallback).
+//   1. GEMINI_API_KEY (GEMINI_MODEL overrides the default
+//      gemini-2.5-flash). Primary while the configured model is free;
+//      automatic fallback when a paid model is configured (below). If it
+//      is invalid, errors, aborts or times out, the request automatically
+//      falls back to the next provider — an invalid Gemini key can no
+//      longer take the AI Brain down (Dec 2026 bug: 400 "API key not
+//      valid" / 502 "This operation was aborted", no fallback).
 //   2. ALPHA_AI_API_KEY + ALPHA_AI_BASE_URL (default
 //      https://openrouter.ai/api/v1) + ALPHA_AI_MODEL (default
-//      openrouter/free — OpenRouter Free Models Router, $0/rate-limited;
-//      set ALPHA_AI_MODEL to meta-llama/llama-3.3-70b-instruct for paid).
+//      openrouter/free — OpenRouter Free Models Router, $0/rate-limited).
+//      Setting ALPHA_AI_MODEL to a non-free paid model (e.g.
+//      deepseek/deepseek-v4-flash) makes this provider PRIMARY so the
+//      paid OpenRouter credits are actually used, with Gemini as the
+//      fallback if it errors (401/402/timeout/...).
 // Each provider has its own hard timeout (Gemini 15s, configured 45s). If
 // every configured provider fails, callers get one clear 503 JSON error
 // (code AI_PROVIDERS_UNAVAILABLE) naming each failure — never a raw abort.
@@ -233,16 +239,19 @@ interface AlphaAiProvider {
 }
 
 /**
- * Ordered provider chain: Gemini first when GEMINI_API_KEY is set, then the
- * configured OpenAI-compatible provider (default OpenRouter openrouter/free).
- * Either one alone works; an invalid/aborting/timing-out Gemini falls
- * through to the configured provider instead of failing the chat.
+ * Ordered provider chain (see server/alphaAiProviderOrder.ts): Gemini
+ * first while the configured model is free (default openrouter/free);
+ * the configured OpenAI-compatible provider first when ALPHA_AI_MODEL
+ * names a non-free paid model, so paid OpenRouter credits are used and
+ * Gemini is the fallback. Either one alone works; a failing provider
+ * falls through to the next instead of failing the chat.
  */
 function alphaAiProviders(): AlphaAiProvider[] {
   const cfg = alphaAiConfig();
-  const providers: AlphaAiProvider[] = [];
+  const configuredId = cfg.baseUrl.includes('openrouter.ai') ? 'openrouter' : 'configured';
+  const byId = new Map<string, AlphaAiProvider>();
   if (cfg.geminiApiKey) {
-    providers.push({
+    byId.set('gemini', {
       id: 'gemini',
       label: 'Gemini',
       apiKey: cfg.geminiApiKey,
@@ -253,16 +262,23 @@ function alphaAiProviders(): AlphaAiProvider[] {
     });
   }
   if (cfg.apiKey) {
-    providers.push({
-      id: cfg.baseUrl.includes('openrouter.ai') ? 'openrouter' : 'configured',
-      label: cfg.baseUrl.includes('openrouter.ai') ? 'OpenRouter' : 'Configured AI provider',
+    byId.set(configuredId, {
+      id: configuredId,
+      label: configuredId === 'openrouter' ? 'OpenRouter' : 'Configured AI provider',
       apiKey: cfg.apiKey,
       baseUrl: cfg.baseUrl,
       model: cfg.model,
       timeoutMs: 45_000,
     });
   }
-  return providers;
+  return alphaAiProviderOrder({
+    model: cfg.model,
+    configuredId,
+    hasConfiguredKey: Boolean(cfg.apiKey),
+    hasGeminiKey: Boolean(cfg.geminiApiKey),
+  })
+    .map((id) => byId.get(id))
+    .filter((p): p is AlphaAiProvider => Boolean(p));
 }
 
 /** Provider error text for clients/logs: truncated, key-shaped bits redacted. */
@@ -424,7 +440,8 @@ async function alphaAiChatCompletion(params: {
 
 /**
  * Vision completion for AI Chart Scan: same provider chain and env keys as
- * AI Brain chat (GEMINI_API_KEY first, then ALPHA_AI_API_KEY / OpenRouter),
+ * AI Brain chat (same provider order: Gemini first on free, paid
+ * OpenRouter first when ALPHA_AI_MODEL is non-free),
  * with the screenshot sent as an image_url data URL. If the configured
  * OpenRouter model cannot see images (e.g. a text-only free-router pick),
  * known free vision models are tried before giving up. Every failure is
@@ -586,19 +603,26 @@ async function startServer() {
   let activeNgrokUrl: string | null = null;
 
   app.get('/api/health', (_req, res) => {
+    const cfg = alphaAiConfig();
+    const providers = alphaAiProviders();
     res.status(200).json({
       ok: true,
       service: 'alpha-genesis-server',
       timestamp: new Date().toISOString(),
       aiConfigured: alphaAiConfigured(),
-      aiModel: alphaAiConfig().model,
-      // Provider presence only (never values): Gemini primary when set,
-      // configured OpenRouter (openrouter/free) as automatic fallback.
+      aiModel: cfg.model,
+      // Provider presence + attempt order only (never values): Gemini
+      // primary while the configured model is free; configured
+      // OpenRouter primary when ALPHA_AI_MODEL is a paid model.
       aiProviders: {
-        geminiConfigured: Boolean(alphaAiConfig().geminiApiKey),
-        geminiModel: alphaAiConfig().geminiModel,
-        openRouterConfigured: Boolean(alphaAiConfig().apiKey),
-        fallbackModel: alphaAiConfig().model,
+        geminiConfigured: Boolean(cfg.geminiApiKey),
+        geminiModel: cfg.geminiModel,
+        openRouterConfigured: Boolean(cfg.apiKey),
+        openRouterModel: cfg.model,
+        freeModel: isFreeAlphaAiModel(cfg.model),
+        primaryProvider: providers[0]?.id ?? null,
+        providerOrder: providers.map((p) => p.id),
+        fallbackModel: providers[1]?.model ?? null,
       },
       ...(activeNgrokUrl ? { ngrokUrl: activeNgrokUrl } : {}),
     });
@@ -1873,15 +1897,23 @@ async function startServer() {
   // Alpha AI Brain status (open model via OpenAI-compatible API, server-side only)
   app.get('/api/ai/status', (_req, res) => {
     const cfg = alphaAiConfig();
+    const providers = alphaAiProviders();
+    const freeModel = isFreeAlphaAiModel(cfg.model);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      configured: Boolean(cfg.apiKey),
+      configured: alphaAiConfigured(),
       provider: 'Alpha AI Brain (open model)',
       model: cfg.model,
-      freeModel: cfg.model === 'openrouter/free' || cfg.model.endsWith(':free'),
-      modelNote: cfg.model === 'openrouter/free' || cfg.model.endsWith(':free')
-        ? 'Free OpenRouter model — $0, rate-limited, quality/availability may vary. Set ALPHA_AI_MODEL=meta-llama/llama-3.3-70b-instruct in Render to switch back to the paid model.'
-        : 'Paid/configured model via ALPHA_AI_MODEL.',
+      freeModel,
+      primaryProvider: providers[0]?.id ?? null,
+      providerOrder: providers.map((p) => p.id),
+      fallbackModel: providers[1]?.model ?? null,
+      geminiConfigured: Boolean(cfg.geminiApiKey),
+      geminiModel: cfg.geminiModel,
+      openRouterConfigured: Boolean(cfg.apiKey),
+      modelNote: freeModel
+        ? 'Free OpenRouter model — $0, rate-limited, quality/availability may vary. Gemini answers first when configured. Set ALPHA_AI_MODEL=deepseek/deepseek-v4-flash in Render to make paid OpenRouter primary.'
+        : 'Paid model via ALPHA_AI_MODEL — OpenRouter answers first and spends credits; Gemini is the automatic fallback if OpenRouter errors.',
       baseUrl: cfg.baseUrl,
       sevenAlgorithms: ['Trend Following','Mean Reversion','Momentum / Relative Strength','Volatility Breakout','Stat Arb / Pairs Spread','Market Making / Grid','VWAP / TWAP Execution'],
       secretsLocation: ALPHA_AI_SECRETS_LOCATION,
