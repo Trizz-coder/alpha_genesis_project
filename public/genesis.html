@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesis Clearing Technologies — Alpha Genesis · Quantum Oracle · Northwave</title>
+<meta name="description" content="Genesis Clearing Technologies: one futuristic doorway to Alpha Genesis, Quantum Oracle and Northwave. Paper/demo trading, no profit promises.">
+<style>
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:#02040d;color:#eef4ff;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;overflow-x:hidden}
+  #scene{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+  .nebula{position:fixed;inset:-20%;z-index:0;pointer-events:none;background:
+    radial-gradient(38% 30% at 22% 28%,rgba(56,189,248,.20),transparent 70%),
+    radial-gradient(34% 28% at 78% 22%,rgba(167,139,250,.18),transparent 70%),
+    radial-gradient(40% 34% at 62% 82%,rgba(52,211,153,.12),transparent 70%),
+    radial-gradient(26% 22% at 40% 64%,rgba(251,191,36,.10),transparent 70%)}
+  main{position:relative;z-index:1;max-width:1120px;margin:0 auto;padding:0 22px 90px}
+  nav{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;padding:26px 0 10px;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
+  nav a{color:#bcd7ff;text-decoration:none;text-shadow:0 0 14px rgba(56,189,248,.65)}
+  nav a:hover,nav a:focus{color:#fff;text-decoration:underline}
+  .hero{min-height:88vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 0 70px}
+  .eyebrow{letter-spacing:.34em;text-transform:uppercase;font-size:12px;color:#7dd3fc;text-shadow:0 0 18px rgba(56,189,248,.8)}
+  h1{margin:18px 0 8px;font-size:clamp(44px,9vw,104px);line-height:.98;font-weight:900;letter-spacing:-.02em;
+     background:linear-gradient(100deg,#fff 10%,#7dd3fc 38%,#c4b5fd 62%,#6ee7b7 88%);
+     -webkit-background-clip:text;background-clip:text;color:transparent;
+     filter:drop-shadow(0 0 26px rgba(56,189,248,.35))}
+  .domain{font-size:clamp(15px,2.6vw,21px);color:#dbeafe;letter-spacing:.08em;text-shadow:0 2px 18px #000}
+  .lede{max-width:760px;margin:26px auto 0;font-size:clamp(17px,2.8vw,22px);line-height:1.65;color:#e2e8f0;text-shadow:0 2px 16px #000}
+  .orb{width:150px;height:150px;margin:34px auto 6px;border-radius:50%;position:relative;
+       background:radial-gradient(circle at 34% 30%,#fff 0 4%,#7dd3fc 16%,#2563eb 42%,#1e1b4b 72%,transparent 74%);
+       box-shadow:0 0 70px rgba(56,189,248,.75),0 0 150px rgba(167,139,250,.45);animation:float 7s ease-in-out infinite}
+  .orb::before,.orb::after{content:"";position:absolute;inset:-26px;border-radius:50%;border:1px solid rgba(125,211,252,.55);transform:rotateX(68deg);animation:spin 16s linear infinite}
+  .orb::after{inset:-44px;border-color:rgba(196,181,253,.4);animation-duration:26s;animation-direction:reverse}
+  @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+  @keyframes spin{to{transform:rotateX(68deg) rotateZ(360deg)}}
+  .actions{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:36px}
+  .btn{display:inline-block;padding:15px 26px;border-radius:999px;text-decoration:none;font-weight:800;font-size:16px;color:#04101f;
+       background:linear-gradient(100deg,#7dd3fc,#a78bfa);box-shadow:0 0 34px rgba(125,211,252,.55)}
+  .btn.alt{background:transparent;color:#e0f2fe;border:1px solid rgba(125,211,252,.75);box-shadow:0 0 24px rgba(56,189,248,.35)}
+  .btn:hover,.btn:focus{filter:brightness(1.14)}
+  section{padding:74px 0 10px;text-align:center}
+  h2{font-size:clamp(30px,5.4vw,54px);margin:0 0 14px;font-weight:900;text-shadow:0 0 30px rgba(167,139,250,.55)}
+  .sub{max-width:720px;margin:0 auto;color:#cbd5e1;line-height:1.7;font-size:17px;text-shadow:0 2px 14px #000}
+  .doors,.picks{margin:44px auto 0;max-width:900px;text-align:left}
+  .row{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:baseline;justify-content:space-between;padding:26px 4px;border-top:1px solid rgba(148,197,255,.28)}
+  .row:last-child{border-bottom:1px solid rgba(148,197,255,.28)}
+  .row h3{margin:0;font-size:clamp(23px,4vw,34px);font-weight:850}
+  .row p{flex:1 1 340px;margin:0;color:#cbd5e1;line-height:1.65;text-shadow:0 2px 12px #000}
+  .go{color:#7dd3fc;font-weight:800;text-decoration:none;white-space:nowrap;text-shadow:0 0 16px rgba(56,189,248,.7)}
+  .go:hover,.go:focus{color:#fff;text-decoration:underline}
+  .price{font-size:clamp(24px,4vw,36px);font-weight:900;color:#fde68a;text-shadow:0 0 22px rgba(251,191,36,.55);white-space:nowrap}
+  .honest{max-width:780px;margin:56px auto 0;text-align:center;color:#fde68a;line-height:1.75;font-size:16px;text-shadow:0 2px 14px #000}
+  footer{position:relative;z-index:1;text-align:center;padding:34px 20px 54px;color:#94a3b8;font-size:14px;line-height:1.8}
+  footer a{color:#bcd7ff}
+  @media (max-width:640px){.row{flex-direction:column}.orb{width:112px;height:112px}nav{gap:12px;font-size:11px}}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.orb,.orb::before,.orb::after{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="nebula" aria-hidden="true"></div>
+<main>
+  <nav aria-label="Genesis Clearing Technologies">
+    <a href="/#website">Alpha Genesis</a>
+    <a href="https://ai-driven-development.onrender.com/">Quantum Oracle</a>
+    <a href="https://ai-driven-development.onrender.com/business">Northwave</a>
+    <a href="/#growth">Premium</a>
+    <a href="#selections">Advertising Selections</a>
+  </nav>
+
+  <div class="hero">
+    <div class="eyebrow">One doorway · Every world connected</div>
+    <h1>Genesis Clearing<br>Technologies</h1>
+    <div class="domain">genesisclearingtechnologies.net</div>
+    <div class="orb" aria-hidden="true"></div>
+    <p class="lede">Step into the 5D future Travis Bartlett is building — Alpha Genesis markets and AI,
+      the Quantum Oracle builder suite, and Northwave business, all connected from this one page.
+      No panels. No boxes. Just open space and light.</p>
+    <div class="actions">
+      <a class="btn" href="/#website">Enter Alpha Genesis</a>
+      <a class="btn alt" href="https://ai-driven-development.onrender.com/">Open Quantum Oracle</a>
+      <a class="btn alt" href="#selections">Best Advertising Selections</a>
+    </div>
+  </div>
+
+  <section aria-label="Connected worlds">
+    <h2>Everything, connected</h2>
+    <p class="sub">Every door below is live. Alpha Genesis and Quantum Oracle keep their own services and backends — this page is the shared front door.</p>
+    <div class="doors">
+      <div class="row"><h3>Alpha Genesis</h3><p>Markets, multi-chain wallet, stocks and bots, AGW wrap and the Interledger Trading Zone. Paper/demo trading with honest labels.</p><a class="go" href="/#website">Enter →</a></div>
+      <div class="row"><h3>AI Brain</h3><p>Talk with Alpha's AI Brain, join the waitlist, climb the paper-trading leaderboard and see premium plans.</p><a class="go" href="/#growth">Talk &amp; join →</a></div>
+      <div class="row"><h3>Quantum Oracle</h3><p>The builder suite: turn an idea into a blueprint, preview creations, connect tools, mint API keys.</p><a class="go" href="https://ai-driven-development.onrender.com/">Build →</a></div>
+      <div class="row"><h3>Northwave</h3><p>Travis Bartlett's company door: business intake, subscriptions and creator monetization inside the Oracle Business hub.</p><a class="go" href="https://ai-driven-development.onrender.com/business">Open business →</a></div>
+      <div class="row"><h3>Waitlist &amp; Leaderboard</h3><p>Reserve your spot, refer friends, and compete on paper trading only — no real money at risk.</p><a class="go" href="/#growth">Join free →</a></div>
+    </div>
+  </section>
+
+  <section id="selections" aria-label="Best advertising selections">
+    <h2>Best advertising selections</h2>
+    <p class="sub">The picks worth putting in front of the world first.</p>
+    <div class="picks">
+      <div class="row"><h3>Alpha Pro</h3><p>More Alpha Genesis tool access, premium limits and AI Brain power. Premium payment — not a trading deposit.</p><span class="price">$19 CAD/mo</span><a class="go" href="/#growth">Get Alpha Pro →</a></div>
+      <div class="row"><h3>Operator</h3><p>The full operator tier for power users running the whole Alpha Genesis toolkit.</p><span class="price">$49 CAD/mo</span><a class="go" href="/#growth">Get Operator →</a></div>
+      <div class="row"><h3>Oracle Builder</h3><p>Describe it, blueprint it, preview it. Games, websites, software and inventions start in Quantum Oracle.</p><a class="go" href="https://ai-driven-development.onrender.com/">Start building →</a></div>
+      <div class="row"><h3>Northwave Services</h3><p>Business intake and creator monetization through the Northwave hub in Quantum Oracle.</p><a class="go" href="https://ai-driven-development.onrender.com/business">Work with Northwave →</a></div>
+    </div>
+    <p class="honest">Honest labels, always: paper/demo trading stays paper/demo. AGW is demo/testnet with no real market yet.
+      Premium pays for tool access, not a trading deposit. No profit promises — ever.</p>
+  </section>
+</main>
+<footer>
+  Genesis Clearing Technologies · Owner Travis Bartlett · Northwave Automation<br>
+  <a href="/#website">Alpha Genesis</a> · <a href="https://ai-driven-development.onrender.com/">Quantum Oracle</a> ·
+  <a href="https://ai-driven-development.onrender.com/business">Northwave</a> · <a href="/#growth">Premium &amp; Waitlist</a>
+</footer>
+<script>
+(function(){
+  var canvas=document.getElementById('scene'),ctx=canvas.getContext('2d');
+  var reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var W=0,H=0,layers=[],mx=0,my=0,tx=0,ty=0,raf=0;
+  var COLORS=['#7dd3fc','#c4b5fd','#6ee7b7','#fde68a','#ffffff'];
+  function build(){
+    W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;
+    var mobile=W<700,counts=mobile?[26,22,16,11,7]:[70,58,44,30,18];
+    layers=counts.map(function(n,li){
+      var pts=[];for(var i=0;i<n;i++)pts.push({x:Math.random()*W,y:Math.random()*H,
+        r:.6+li*.55+Math.random()*1.4,c:COLORS[(i+li)%COLORS.length],p:Math.random()*6.28,s:.25+Math.random()*.7});
+      return{depth:(li+1)/5,pts:pts};
+    });
+  }
+  function draw(t){
+    ctx.clearRect(0,0,W,H);
+    mx+=(tx-mx)*.045;my+=(ty-my)*.045;
+    layers.forEach(function(layer){
+      var ox=mx*46*layer.depth,oy=my*34*layer.depth;
+      layer.pts.forEach(function(p){
+        var tw=reduced?0.85:0.55+0.45*Math.sin(t*.001*p.s+p.p);
+        ctx.globalAlpha=tw*(0.35+layer.depth*0.65);
+        ctx.fillStyle=p.c;ctx.beginPath();
+        ctx.arc(p.x+ox,p.y+oy+ (reduced?0:Math.sin(t*.0004*p.s+p.p)*7*layer.depth),p.r,0,6.283);ctx.fill();
+      });
+    });
+    ctx.globalAlpha=1;
+    if(!reduced)raf=requestAnimationFrame(draw);
+  }
+  window.addEventListener('resize',function(){build();if(reduced)draw(0);});
+  window.addEventListener('pointermove',function(e){tx=e.clientX/W-.5;ty=e.clientY/H-.5;},{passive:true});
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden){cancelAnimationFrame(raf);}else if(!reduced){raf=requestAnimationFrame(draw);}
+  });
+  build();draw(0);
+})();
+</script>
+</body>
+</html>

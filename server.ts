@@ -5113,6 +5113,12 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
         return;
       }
       res.setHeader('Cache-Control', 'no-cache');
+      // Genesis Clearing Technologies landing page (genesisclearingtechnologies.net
+      // front door once the custom domain is attached in Render + DNS).
+      if (req.path === '/genesis' || req.path === '/genesis/') {
+        res.sendFile(path.join(distDir, 'genesis.html'));
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

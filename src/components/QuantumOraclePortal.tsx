@@ -150,7 +150,11 @@ export function QuantumOracleHomeCard({
       <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
         Alpha Genesis, Quantum Oracle and Northwave together in one app/website. Each door opens
         its live app or section; Alpha Genesis and Quantum Oracle keep their own live services
-        and backends — nothing was merged away or deleted.
+        and backends — nothing was merged away or deleted.{' '}
+        <a href="/genesis" className="font-semibold text-sky-700 hover:underline dark:text-sky-300">
+          Visit the Genesis Clearing Technologies 5D page
+        </a>
+        .
       </p>
 
       <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
