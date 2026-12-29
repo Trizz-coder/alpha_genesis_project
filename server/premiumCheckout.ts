@@ -250,7 +250,8 @@ async function ensureStripeSchema(pool: DbPool): Promise<void> {
            ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT,
            ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT,
            ADD COLUMN IF NOT EXISTS stripe_subscription_status TEXT,
-           ADD COLUMN IF NOT EXISTS stripe_tier TEXT`
+           ADD COLUMN IF NOT EXISTS stripe_tier TEXT,
+           ADD COLUMN IF NOT EXISTS plan_tier TEXT`
       );
       await pool.query(
         `CREATE TABLE IF NOT EXISTS alpha_stripe_events (
@@ -311,8 +312,9 @@ async function applyStripePlan(
     `INSERT INTO alpha_user_plans
        (user_id, email, plan, updated_by, updated_at,
         stripe_customer_id, stripe_subscription_id,
-        stripe_subscription_status, stripe_tier)
-     VALUES ($1,$2,$3,$4,now(),$5,$6,$7,$8)
+        stripe_subscription_status, stripe_tier, plan_tier)
+     VALUES ($1,$2,$3,$4,now(),$5,$6,$7,$8,
+        CASE WHEN $3 = 'premium' THEN $8 ELSE NULL END)
      ON CONFLICT (user_id) DO UPDATE SET
        email = EXCLUDED.email,
        plan = CASE WHEN alpha_user_plans.plan = 'owner'
@@ -322,7 +324,10 @@ async function applyStripePlan(
        stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, alpha_user_plans.stripe_customer_id),
        stripe_subscription_id = COALESCE(EXCLUDED.stripe_subscription_id, alpha_user_plans.stripe_subscription_id),
        stripe_subscription_status = COALESCE(EXCLUDED.stripe_subscription_status, alpha_user_plans.stripe_subscription_status),
-       stripe_tier = COALESCE(EXCLUDED.stripe_tier, alpha_user_plans.stripe_tier)`,
+       stripe_tier = COALESCE(EXCLUDED.stripe_tier, alpha_user_plans.stripe_tier),
+       plan_tier = CASE WHEN alpha_user_plans.plan = 'owner' THEN 'owner'
+                        WHEN EXCLUDED.plan = 'premium' THEN EXCLUDED.plan_tier
+                        ELSE NULL END`,
     [
       userId,
       email,

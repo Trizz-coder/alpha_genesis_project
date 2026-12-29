@@ -31,6 +31,8 @@ interface CheckoutStatus {
 
 interface PremiumStatus {
   plan: 'free' | 'premium' | 'owner';
+  tier?: 'pro' | 'operator' | 'owner' | null;
+  planLabel?: string;
   signedIn: boolean;
   limits: {
     freeAiDaily: number;
@@ -107,7 +109,7 @@ export function GrowthPanel({
   const [checkoutMsg, setCheckoutMsg] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
   const checkoutBusyRef = useRef(false);
   const [planEmail, setPlanEmail] = useState('');
-  const [planChoice, setPlanChoice] = useState<'free' | 'premium' | 'owner'>('premium');
+  const [planChoice, setPlanChoice] = useState<'free' | 'pro' | 'operator' | 'owner'>('pro');
 
   const refresh = useCallback(async () => {
     try {
@@ -247,7 +249,7 @@ export function GrowthPanel({
         method: 'POST',
         body: JSON.stringify({ email: planEmail, plan: planChoice }),
       });
-      setNotice(`Plan for ${data.email} set to ${data.plan}.`);
+      setNotice(`Plan for ${data.email} set to ${data.planLabel || data.plan}.`);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Plan update failed.');
@@ -377,9 +379,9 @@ export function GrowthPanel({
         </p>
         {premium && (
           <ul className="mt-3 space-y-1 text-sm">
-            <li>Your plan: <strong>{premium.plan}</strong>{premium.plan === 'owner' ? ' (unlimited)' : ''}</li>
+            <li>Your plan: <strong>{premium.planLabel || premium.plan}</strong>{premium.plan === 'owner' ? ' (unlimited)' : ''}</li>
             <li>Free: {premium.limits.freeAiDaily} AI chats/day, {premium.limits.freeAgentDaily} agent runs/day</li>
-            <li>Premium: {premium.limits.premiumAiDaily} AI chats/day, {premium.limits.premiumAgentDaily} agent runs/day</li>
+            <li>Alpha Pro / Operator: {premium.limits.premiumAiDaily} AI chats/day, {premium.limits.premiumAgentDaily} agent runs/day</li>
           </ul>
         )}
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -450,9 +452,10 @@ export function GrowthPanel({
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
               <input className={input} placeholder="User email" type="email" value={planEmail} onChange={(e) => setPlanEmail(e.target.value)} />
               <select className={input} value={planChoice} onChange={(e) => setPlanChoice(e.target.value as any)}>
-                <option value="free">free</option>
-                <option value="premium">premium</option>
-                <option value="owner">owner</option>
+                <option value="free">Free</option>
+                <option value="pro">Alpha Pro</option>
+                <option value="operator">Operator</option>
+                <option value="owner">Owner</option>
               </select>
               <button className={btn} onClick={() => void setPlan()}>Set plan</button>
             </div>

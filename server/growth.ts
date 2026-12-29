@@ -19,6 +19,33 @@ import {
 } from './alphaAuth.ts';
 
 export type AlphaPlan = 'free' | 'premium' | 'owner';
+export type AlphaPlanTier = 'pro' | 'operator' | 'owner' | null;
+export type OwnerPlanChoice = 'free' | 'pro' | 'operator' | 'owner';
+
+export function normalizeOwnerPlanChoice(raw: unknown): {
+  choice: OwnerPlanChoice;
+  plan: AlphaPlan;
+  tier: AlphaPlanTier;
+  planLabel: string;
+} | null {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (value === 'free') return { choice: 'free', plan: 'free', tier: null, planLabel: 'Free' };
+  // Legacy manual grants used "premium"; that is the Alpha Pro tier.
+  if (value === 'pro' || value === 'alpha-pro' || value === 'alpha pro' || value === 'premium') {
+    return { choice: 'pro', plan: 'premium', tier: 'pro', planLabel: 'Alpha Pro' };
+  }
+  if (value === 'operator') {
+    return { choice: 'operator', plan: 'premium', tier: 'operator', planLabel: 'Operator' };
+  }
+  if (value === 'owner') return { choice: 'owner', plan: 'owner', tier: 'owner', planLabel: 'Owner' };
+  return null;
+}
+
+export function planLabelFor(plan: AlphaPlan, tier?: string | null): string {
+  if (plan === 'owner') return 'Owner';
+  if (plan === 'premium') return tier === 'operator' ? 'Operator' : 'Alpha Pro';
+  return 'Free';
+}
 
 const SECRETS_LOCATION = 'Render Dashboard > alpha-genesis-env Environment Group';
 const OWNER_EMAIL = (process.env.OWNER_EMAIL?.trim() || 'northwavemobile@gmail.com').toLowerCase();
@@ -122,6 +149,11 @@ async function requireDb(): Promise<Pool> {
           updated_by TEXT,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )`);
+      await db.query(
+        `ALTER TABLE alpha_user_plans
+           ADD COLUMN IF NOT EXISTS plan_tier TEXT,
+           ADD COLUMN IF NOT EXISTS stripe_tier TEXT`
+      );
       await db.query(`
         CREATE TABLE IF NOT EXISTS alpha_ai_usage (
           actor TEXT NOT NULL,
@@ -148,26 +180,29 @@ async function requireDb(): Promise<Pool> {
 }
 
 // --- plan resolution + daily AI/agent allowance ---
-export async function resolvePlan(req: express.Request): Promise<{ plan: AlphaPlan; actor: string; email: string | null }> {
+export async function resolvePlan(req: express.Request): Promise<{ plan: AlphaPlan; tier: AlphaPlanTier; planLabel: string; actor: string; email: string | null }> {
   const session = sessionFromRequest(req);
-  if (!session) return { plan: 'free', actor: `ip:${clientIp(req)}`, email: null };
+  if (!session) return { plan: 'free', tier: null, planLabel: 'Free', actor: `ip:${clientIp(req)}`, email: null };
   if (session.role === 'owner' || session.email.toLowerCase() === OWNER_EMAIL) {
-    return { plan: 'owner', actor: `user:${session.sub}`, email: session.email };
+    return { plan: 'owner', tier: 'owner', planLabel: 'Owner', actor: `user:${session.sub}`, email: session.email };
   }
   let plan: AlphaPlan = 'free';
+  let tier: AlphaPlanTier = null;
   try {
     const db = await requireDb();
-    const found = await db.query<{ plan: AlphaPlan }>(
-      'SELECT plan FROM alpha_user_plans WHERE user_id = $1 OR lower(email) = $2 LIMIT 1',
+    const found = await db.query<{ plan: AlphaPlan; plan_tier: string | null; stripe_tier: string | null }>(
+      'SELECT plan, plan_tier, stripe_tier FROM alpha_user_plans WHERE user_id = $1 OR lower(email) = $2 LIMIT 1',
       [session.sub, session.email.toLowerCase()]
     );
     if (found.rows[0]?.plan === 'premium' || found.rows[0]?.plan === 'owner') {
       plan = found.rows[0].plan;
+      const rawTier = found.rows[0].plan_tier || found.rows[0].stripe_tier;
+      tier = plan === 'owner' ? 'owner' : rawTier === 'operator' ? 'operator' : 'pro';
     }
   } catch {
     // No DB / unreachable: stay free, limits still apply in-memory.
   }
-  return { plan, actor: `user:${session.sub}`, email: session.email };
+  return { plan, tier, planLabel: planLabelFor(plan, tier), actor: `user:${session.sub}`, email: session.email };
 }
 
 const memoryUsage = new Map<string, number>();
@@ -403,11 +438,13 @@ export function registerGrowthRoutes(app: express.Express): void {
 
   // ---------- Premium plans / gating ----------
   app.get('/api/premium/status', async (req, res) => {
-    const { plan, email } = await resolvePlan(req);
+    const { plan, tier, planLabel, email } = await resolvePlan(req);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       plan,
+      tier,
+      planLabel,
       signedIn: Boolean(sessionFromRequest(req)),
       email,
       limits: planLimits(),
@@ -441,25 +478,38 @@ export function registerGrowthRoutes(app: express.Express): void {
     try {
       const owner = requireOwner(req);
       const email = normalizeEmail(req.body?.email);
-      const plan = req.body?.plan;
       if (!validEmail(email)) throw new GrowthError(400, 'Enter a valid email address.');
-      if (plan !== 'free' && plan !== 'premium' && plan !== 'owner') {
-        throw new GrowthError(400, 'Plan must be free, premium, or owner.');
+      let selected = normalizeOwnerPlanChoice(req.body?.plan ?? req.body?.tier);
+      if (!selected) {
+        throw new GrowthError(400, 'Plan must be Free, Alpha Pro, Operator, or Owner.');
       }
+      // Travis is always Owner; a manual grant can never downgrade him.
+      if (email === OWNER_EMAIL) selected = normalizeOwnerPlanChoice('owner')!;
       const db = await requireDb();
       const user = await db.query<{ id: string }>(
         'SELECT id FROM alpha_users WHERE lower(email) = $1',
         [email]
       ).catch(() => ({ rows: [] as { id: string }[] }));
-      const userId = user.rows[0]?.id || `email:${email}`;
+      const existing = await db.query<{ user_id: string }>(
+        'SELECT user_id FROM alpha_user_plans WHERE lower(email) = $1 LIMIT 1',
+        [email]
+      ).catch(() => ({ rows: [] as { user_id: string }[] }));
+      const userId = existing.rows[0]?.user_id || user.rows[0]?.id || `email:${email}`;
       await db.query(
-        `INSERT INTO alpha_user_plans (user_id, email, plan, updated_by, updated_at)
-         VALUES ($1,$2,$3,$4, now())
-         ON CONFLICT (user_id) DO UPDATE SET plan = EXCLUDED.plan, email = EXCLUDED.email,
-           updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [userId, email, plan, owner.email]
+        `INSERT INTO alpha_user_plans (user_id, email, plan, plan_tier, updated_by, updated_at)
+         VALUES ($1,$2,$3,$4,$5, now())
+         ON CONFLICT (user_id) DO UPDATE SET plan = EXCLUDED.plan, plan_tier = EXCLUDED.plan_tier,
+           email = EXCLUDED.email, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [userId, email, selected.plan, selected.tier, owner.email]
       );
-      res.json({ ok: true, email, plan });
+      res.json({
+        ok: true,
+        email,
+        plan: selected.plan,
+        tier: selected.tier,
+        planChoice: selected.choice,
+        planLabel: selected.planLabel,
+      });
     } catch (err) {
       sendError(res, err, 'Plan update failed.');
     }
@@ -470,7 +520,7 @@ export function registerGrowthRoutes(app: express.Express): void {
       requireOwner(req);
       const db = await requireDb();
       const rows = await db.query(
-        `SELECT email, plan, updated_by AS "updatedBy", updated_at AS "updatedAt"
+        `SELECT email, plan, plan_tier AS tier, updated_by AS "updatedBy", updated_at AS "updatedAt"
          FROM alpha_user_plans ORDER BY updated_at DESC LIMIT 500`
       );
       res.setHeader('Cache-Control', 'no-store');
