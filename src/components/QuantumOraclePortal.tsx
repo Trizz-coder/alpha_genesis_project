@@ -247,13 +247,15 @@ export function QuantumOracleHomeCard({
 
         <div className="flex min-h-[72vh] flex-col items-center justify-center py-14">
           <div className="text-xs uppercase tracking-[.34em] text-sky-300 [text-shadow:0_0_18px_rgba(56,189,248,.8)]">
-            One home · Three doors · Owner Travis Bartlett
+            One doorway · Every world connected · Owner Travis Bartlett
           </div>
           <h2 className="mt-5 bg-gradient-to-r from-white via-sky-300 to-violet-300 bg-clip-text text-5xl font-black leading-[.98] tracking-tight text-transparent drop-shadow-[0_0_26px_rgba(56,189,248,.35)] sm:text-7xl">
-            Alpha Genesis
+            Genesis Clearing
+            <br />
+            Technologies
           </h2>
           <p className="mt-3 text-base tracking-[.08em] text-sky-100 [text-shadow:0_2px_18px_#000] sm:text-xl">
-            Quantum Oracle · Northwave · Genesis Clearing Technologies
+            genesisclearingtechnologies.net · Alpha Genesis · Quantum Oracle · Northwave
           </p>
           <div
             aria-hidden="true"
@@ -265,9 +267,9 @@ export function QuantumOracleHomeCard({
             }}
           />
           <p className="mx-auto max-w-2xl text-lg leading-relaxed text-slate-200 [text-shadow:0_2px_16px_#000] sm:text-[22px]">
-            Step into the 5D future — markets and AI, the Quantum Oracle builder suite, and
-            Northwave business, all connected from this one page. No panels. No boxes. Just open
-            space and light.
+            Step into the 5D future Travis Bartlett is building — Alpha Genesis markets and AI,
+            the Quantum Oracle builder suite, and Northwave business, all connected from this one
+            page. No panels. No boxes. Just open space and light.
           </p>
           <div className="mt-9 flex flex-wrap justify-center gap-3.5">
             <button type="button" onClick={onOpenAlpha} className={`${btn} bg-gradient-to-r from-sky-300 to-violet-400`}>
@@ -276,9 +278,9 @@ export function QuantumOracleHomeCard({
             <button type="button" onClick={onOpen} className={btnAlt}>
               <Sparkles className="h-5 w-5" aria-hidden="true" /> Open Quantum Oracle
             </button>
-            <button type="button" onClick={onOpenGrowth} className={btnAlt}>
-              AI Brain &amp; Premium
-            </button>
+            <a href="#selections" className={btnAlt}>
+              Best Advertising Selections
+            </a>
           </div>
         </div>
 
@@ -310,15 +312,52 @@ export function QuantumOracleHomeCard({
               <a href={`${QUANTUM_ORACLE_BASE_URL}/business`} target="_blank" rel="noopener noreferrer" className={go}>Open business →</a>
             </div>
             <div className={row}>
+              <h4 className="text-2xl font-extrabold sm:text-3xl">Waitlist &amp; Leaderboard</h4>
+              <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Reserve your spot, refer friends, and compete on paper trading only — no real money at risk.</p>
+              <button type="button" onClick={onOpenGrowth} className={go}>Join free →</button>
+            </div>
+            <div className={row}>
               <h4 className="text-2xl font-extrabold sm:text-3xl">Genesis Clearing Technologies</h4>
               <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">The 5D advertising page for genesisclearingtechnologies.net, ready for the custom domain.</p>
               <a href="/genesis" className={go}>Visit →</a>
+            </div>
+          </div>
+
+          <div id="selections" className="scroll-mt-24 pb-2 pt-16">
+            <h3 className="text-4xl font-black [text-shadow:0_0_30px_rgba(167,139,250,.55)] sm:text-5xl">Best advertising selections</h3>
+            <p className="mx-auto mt-3 max-w-2xl leading-relaxed text-slate-300 [text-shadow:0_2px_14px_#000]">The picks worth putting in front of the world first.</p>
+            <div className="mx-auto mt-10 max-w-3xl">
+              <div className={row}>
+                <h4 className="text-2xl font-extrabold sm:text-3xl">Alpha Pro</h4>
+                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">More Alpha Genesis tool access, premium limits and AI Brain power. Premium payment — not a trading deposit.</p>
+                <span className="text-2xl font-black text-amber-200 [text-shadow:0_0_22px_rgba(251,191,36,.55)] sm:text-3xl">$19 CAD/mo</span>
+                <button type="button" onClick={onOpenGrowth} className={go}>Get Alpha Pro →</button>
+              </div>
+              <div className={row}>
+                <h4 className="text-2xl font-extrabold sm:text-3xl">Operator</h4>
+                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">The full operator tier for power users running the whole Alpha Genesis toolkit.</p>
+                <span className="text-2xl font-black text-amber-200 [text-shadow:0_0_22px_rgba(251,191,36,.55)] sm:text-3xl">$49 CAD/mo</span>
+                <button type="button" onClick={onOpenGrowth} className={go}>Get Operator →</button>
+              </div>
+              <div className={row}>
+                <h4 className="text-2xl font-extrabold sm:text-3xl">Oracle Builder</h4>
+                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Describe it, blueprint it, preview it. Games, websites, software and inventions start in Quantum Oracle.</p>
+                <button type="button" onClick={onOpen} className={go}>Start building →</button>
+              </div>
+              <div className={row}>
+                <h4 className="text-2xl font-extrabold sm:text-3xl">Northwave Services</h4>
+                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Business intake and creator monetization through the Northwave hub in Quantum Oracle.</p>
+                <a href={`${QUANTUM_ORACLE_BASE_URL}/business`} target="_blank" rel="noopener noreferrer" className={go}>Work with Northwave →</a>
+              </div>
             </div>
           </div>
           <p className="mx-auto mt-12 max-w-2xl leading-relaxed text-amber-200 [text-shadow:0_2px_14px_#000]">
             Honest labels, always: paper/demo trading stays paper/demo. AGW is demo/testnet with
             no real market yet. Premium pays for tool access, not a trading deposit. No profit
             promises — ever.
+          </p>
+          <p className="mt-10 text-sm leading-loose text-slate-400">
+            Genesis Clearing Technologies · Owner Travis Bartlett · Northwave Automation
           </p>
         </div>
       </div>
