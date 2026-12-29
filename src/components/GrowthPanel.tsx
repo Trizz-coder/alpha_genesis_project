@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AlphaUser } from '../lib/alphaAuth';
 import { apiRequest } from '../services/apiRequest';
 
@@ -56,6 +56,26 @@ const input =
 const btn =
   'rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 
+// Turn raw API errors into plain words shown right under the premium
+// buttons. The panel-wide error banner sits at the very top of this
+// page, far above the Premium card, so a failed checkout click used to
+// look like the button did nothing.
+function plainCheckoutError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : '';
+  if (/\(401\)|sign in|unauthor/i.test(raw)) {
+    return 'Your sign-in expired. Sign in again, then tap Alpha Pro. No payment was taken.';
+  }
+  if (/timed out|network|waking|wake-up|gateway/i.test(raw)) {
+    return 'Alpha is waking up and Stripe did not answer yet. Wait a few seconds and tap again. No payment was taken.';
+  }
+  const cleaned = raw
+    .replace(/^Request to \S+ failed \(\d+\):\s*/i, '')
+    .trim();
+  return cleaned
+    ? `Stripe checkout could not open: ${cleaned} No payment was taken.`
+    : 'Stripe checkout could not open. No payment was taken. Try again in a few seconds.';
+}
+
 export function GrowthPanel({
   alphaUser,
   onOpenAccount,
@@ -84,6 +104,8 @@ export function GrowthPanel({
   const [premium, setPremium] = useState<PremiumStatus | null>(null);
   const [checkout, setCheckout] = useState<CheckoutStatus | null>(null);
   const [payingTier, setPayingTier] = useState<string | null>(null);
+  const [checkoutMsg, setCheckoutMsg] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  const checkoutBusyRef = useRef(false);
   const [planEmail, setPlanEmail] = useState('');
   const [planChoice, setPlanChoice] = useState<'free' | 'premium' | 'owner'>('premium');
 
@@ -170,41 +192,51 @@ export function GrowthPanel({
   };
 
   const upgrade = async (tier: 'pro' | 'operator') => {
+    if (checkoutBusyRef.current) return;
+    checkoutBusyRef.current = true;
     setError(null);
     setPayingTier(tier);
+    setCheckoutMsg({ kind: 'info', text: 'Opening Stripe checkout in this tab…' });
     try {
       const data = await growthFetch('/api/premium/checkout/session', {
         method: 'POST',
         body: JSON.stringify({ tier }),
       });
       const url = data.checkoutUrl || data.url;
-      if (url) {
-        window.location.href = url;
+      if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+        // Same-tab redirect: popup windows opened after an async fetch
+        // get blocked and look like the button did nothing.
+        window.location.assign(url);
         return;
       }
-      throw new Error('Stripe did not return a checkout page. No payment was taken.');
+      throw new Error('Stripe did not return a checkout page.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Checkout unavailable.');
+      setCheckoutMsg({ kind: 'error', text: plainCheckoutError(err) });
       setPayingTier(null);
+      checkoutBusyRef.current = false;
     }
   };
 
   const openPortal = async () => {
+    if (checkoutBusyRef.current) return;
+    checkoutBusyRef.current = true;
     setError(null);
     setPayingTier('portal');
+    setCheckoutMsg({ kind: 'info', text: 'Opening Stripe manage / cancel in this tab…' });
     try {
       const data = await growthFetch('/api/premium/portal', {
         method: 'POST',
         body: '{}',
       });
-      if (data.portalUrl) {
-        window.location.href = data.portalUrl;
+      if (typeof data.portalUrl === 'string' && /^https:\/\//i.test(data.portalUrl)) {
+        window.location.assign(data.portalUrl);
         return;
       }
       throw new Error('Stripe did not return a portal page.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Customer portal unavailable.');
+      setCheckoutMsg({ kind: 'error', text: plainCheckoutError(err) });
       setPayingTier(null);
+      checkoutBusyRef.current = false;
     }
   };
 
@@ -367,7 +399,7 @@ export function GrowthPanel({
               <button
                 className={btn}
                 disabled={payingTier !== null}
-                onClick={() => void upgrade('pro')}
+                type="button" onClick={() => void upgrade('pro')}
               >
                 {payingTier === 'pro'
                   ? 'Opening Stripe…'
@@ -376,7 +408,7 @@ export function GrowthPanel({
               <button
                 className={btn}
                 disabled={payingTier !== null}
-                onClick={() => void upgrade('operator')}
+                type="button" onClick={() => void upgrade('operator')}
               >
                 {payingTier === 'operator'
                   ? 'Opening Stripe…'
@@ -385,7 +417,7 @@ export function GrowthPanel({
               <button
                 className={btn}
                 disabled={payingTier !== null}
-                onClick={() => void openPortal()}
+                type="button" onClick={() => void openPortal()}
               >
                 {payingTier === 'portal'
                   ? 'Opening Stripe…'
@@ -396,6 +428,18 @@ export function GrowthPanel({
             <button className={btn} onClick={onOpenAccount}>Sign in to upgrade</button>
           )}
         </div>
+        {checkoutMsg && (
+          <p
+            aria-live="polite"
+            className={
+              checkoutMsg.kind === 'error'
+                ? 'mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 dark:bg-red-950/40 dark:text-red-200'
+                : 'mt-3 rounded-lg bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-900 dark:bg-sky-950/40 dark:text-sky-200'
+            }
+          >
+            {checkoutMsg.text}
+          </p>
+        )}
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
           You pay on Stripe's hosted checkout page — card details never touch Alpha Genesis.
           Cancel anytime in the Stripe customer portal.
