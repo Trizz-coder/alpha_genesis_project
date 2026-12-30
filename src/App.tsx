@@ -314,7 +314,6 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const [section, setSection] = useState<SectionId>('vault');
-  const [alphaHomeOpen, setAlphaHomeOpen] = useState(false);
 
   // Crypto App Suite & Live Markets State
   const [cryptoState, setCryptoState] = useState<CryptoAppState>(() => loadCryptoAppState());
@@ -2880,21 +2879,12 @@ export default function App() {
                 setScenarioNotice(null);
               }}
               onOpenAlpha={() => {
-                setAlphaHomeOpen(true);
-                window.setTimeout(() => {
-                  document
-                    .getElementById('alpha-genesis-home-sections')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }, 60);
-              }}
-              onOpenGrowth={() => {
-                setLayer('growth');
-                setSection('vault');
-                setScenarioNotice(null);
+                document
+                  .getElementById('alpha-genesis-home-sections')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
             />
             <div id="alpha-genesis-home-sections" className="scroll-mt-24" aria-hidden="true" />
-            <div className={alphaHomeOpen ? 'block' : 'hidden'}>
             <CryptoWebsitePortal
               markets={effectiveMarkets}
               agwBasketLive={agwBasketLive}
@@ -3028,7 +3018,6 @@ export default function App() {
               protocolVerification={protocolVerification}
               onVerifyProtocolStack={() => void runVerifyReservesAndSettlement({ fixIssues: true })}
             />
-            </div>
           </div>
 
           {/* QUANTUM ORACLE SUITE — unified portal section (#quantum-oracle).

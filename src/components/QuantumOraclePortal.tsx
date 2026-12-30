@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowLeft,
   Briefcase,
+  Building2,
   Globe,
   Coins,
   CreditCard,
@@ -126,240 +127,116 @@ function HonestStatusNote() {
   );
 }
 
-/** Unified home hero: futuristic 5D deep-space scene, no panels/cards/boxes.
- * Same visual language as the Genesis Clearing Technologies page (/genesis)
- * until the custom domain is added. Headline, doors and buttons float
- * directly in the scene; sections flow as open space. */
-function FiveDScene() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const COLORS = ['#7dd3fc', '#c4b5fd', '#6ee7b7', '#fde68a', '#ffffff'];
-    let W = 0, H = 0, raf = 0, mx = 0, my = 0, tx = 0, ty = 0;
-    let layers: { depth: number; pts: { x: number; y: number; r: number; c: string; p: number; s: number }[] }[] = [];
-    const build = () => {
-      const rect = canvas.parentElement?.getBoundingClientRect();
-      W = canvas.width = Math.max(320, Math.floor(rect?.width || window.innerWidth));
-      H = canvas.height = Math.max(480, Math.floor(rect?.height || window.innerHeight));
-      const counts = W < 700 ? [26, 22, 16, 11, 7] : [70, 58, 44, 30, 18];
-      layers = counts.map((n, li) => ({
-        depth: (li + 1) / 5,
-        pts: Array.from({ length: n }, (_, i) => ({
-          x: Math.random() * W, y: Math.random() * H,
-          r: 0.6 + li * 0.55 + Math.random() * 1.4,
-          c: COLORS[(i + li) % COLORS.length],
-          p: Math.random() * 6.28, s: 0.25 + Math.random() * 0.7,
-        })),
-      }));
-    };
-    const draw = (t: number) => {
-      ctx.clearRect(0, 0, W, H);
-      mx += (tx - mx) * 0.045; my += (ty - my) * 0.045;
-      layers.forEach((layer) => {
-        const ox = mx * 46 * layer.depth, oy = my * 34 * layer.depth;
-        layer.pts.forEach((pt) => {
-          const y = pt.y + oy + (reduced ? 0 : Math.sin(t * 0.0004 * pt.s + pt.p) * 7 * layer.depth);
-          const tw = reduced ? 0.85 : 0.55 + 0.45 * Math.sin(t * 0.001 * pt.s + pt.p);
-          // glowing light trail behind deeper particles
-          if (layer.depth > 0.55 && !reduced) {
-            ctx.globalAlpha = tw * 0.28; ctx.strokeStyle = pt.c; ctx.lineWidth = pt.r * 0.7;
-            ctx.beginPath(); ctx.moveTo(pt.x + ox - 26 * layer.depth, y + 10 * layer.depth);
-            ctx.lineTo(pt.x + ox, y); ctx.stroke();
-          }
-          ctx.globalAlpha = tw * (0.35 + layer.depth * 0.65);
-          ctx.fillStyle = pt.c; ctx.beginPath();
-          ctx.arc(pt.x + ox, y, pt.r, 0, 6.283); ctx.fill();
-        });
-      });
-      ctx.globalAlpha = 1;
-      if (!reduced) raf = requestAnimationFrame(draw);
-    };
-    const onResize = () => { build(); if (reduced) draw(0); };
-    const onPointer = (e: PointerEvent) => { tx = e.clientX / window.innerWidth - 0.5; ty = e.clientY / window.innerHeight - 0.5; };
-    const onVis = () => { if (document.hidden) cancelAnimationFrame(raf); else if (!reduced) raf = requestAnimationFrame(draw); };
-    build(); draw(0);
-    window.addEventListener('resize', onResize);
-    window.addEventListener('pointermove', onPointer, { passive: true });
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('pointermove', onPointer);
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, []);
-  return <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 h-full w-full" />;
-}
-
-const homeStyles = `
-@keyframes agFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
-@keyframes agSpin{to{transform:rotateX(68deg) rotateZ(360deg)}}
-.ag-orb{animation:agFloat 7s ease-in-out infinite}
-.ag-orb::before,.ag-orb::after{content:"";position:absolute;inset:-26px;border-radius:50%;border:1px solid rgba(125,211,252,.55);transform:rotateX(68deg);animation:agSpin 16s linear infinite}
-.ag-orb::after{inset:-44px;border-color:rgba(196,181,253,.4);animation-duration:26s;animation-direction:reverse}
-@media (prefers-reduced-motion:reduce){.ag-orb,.ag-orb::before,.ag-orb::after{animation:none}}
-`;
-
+/** Unified home hero: one home screen, three doors — Alpha Genesis,
+ * Quantum Oracle, and Northwave. Shown at the top of Alpha Genesis home. */
 export function QuantumOracleHomeCard({
   onOpen,
   onOpenAlpha,
-  onOpenGrowth,
 }: {
   onOpen: () => void;
   onOpenAlpha: () => void;
-  onOpenGrowth: () => void;
 }) {
-  const btn =
-    'inline-flex items-center justify-center gap-2 rounded-full px-6 py-3.5 text-base font-extrabold text-[#04101f] shadow-[0_0_34px_rgba(125,211,252,.55)] transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300';
-  const btnAlt =
-    'inline-flex items-center justify-center gap-2 rounded-full border border-sky-300/70 px-6 py-3.5 text-base font-bold text-sky-100 shadow-[0_0_24px_rgba(56,189,248,.35)] transition hover:bg-sky-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300';
-  const row =
-    'flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-t border-sky-200/25 px-1 py-7 text-left last:border-b';
-  const go =
-    'whitespace-nowrap font-extrabold text-sky-300 [text-shadow:0_0_16px_rgba(56,189,248,.7)] hover:text-white hover:underline';
+  const doorClass =
+    'flex flex-col rounded-2xl border border-slate-200/70 bg-white/55 px-5 py-5 backdrop-blur-xl transition-shadow hover:shadow-md dark:border-slate-700/60 dark:bg-slate-900/45';
   return (
-    <section
-      className="relative mb-6 overflow-hidden rounded-none bg-[#02040d] px-5 py-10 text-center text-slate-100 sm:px-8"
-      aria-label="Unified home — Alpha Genesis, Quantum Oracle and Northwave"
-    >
-      <style>{homeStyles}</style>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-[20%]"
-        style={{
-          background:
-            'radial-gradient(38% 30% at 22% 28%,rgba(56,189,248,.20),transparent 70%),radial-gradient(34% 28% at 78% 22%,rgba(167,139,250,.18),transparent 70%),radial-gradient(40% 34% at 62% 82%,rgba(52,211,153,.12),transparent 70%),radial-gradient(26% 22% at 40% 64%,rgba(251,191,36,.10),transparent 70%)',
-        }}
-      />
-      <FiveDScene />
-      <div className="relative z-10 mx-auto max-w-4xl">
-        <nav aria-label="Connected worlds" className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-[13px] uppercase tracking-[.14em]">
-          <button type="button" onClick={onOpenAlpha} className="text-sky-200 [text-shadow:0_0_14px_rgba(56,189,248,.65)] hover:text-white hover:underline">Alpha Genesis</button>
-          <button type="button" onClick={onOpen} className="text-sky-200 [text-shadow:0_0_14px_rgba(56,189,248,.65)] hover:text-white hover:underline">Quantum Oracle</button>
-          <a href={`${QUANTUM_ORACLE_BASE_URL}/business`} target="_blank" rel="noopener noreferrer" className="text-sky-200 [text-shadow:0_0_14px_rgba(56,189,248,.65)] hover:text-white hover:underline">Northwave</a>
-          <button type="button" onClick={onOpenGrowth} className="text-sky-200 [text-shadow:0_0_14px_rgba(56,189,248,.65)] hover:text-white hover:underline">AI Brain · Premium</button>
-          <a href="/genesis" className="text-sky-200 [text-shadow:0_0_14px_rgba(56,189,248,.65)] hover:text-white hover:underline">Genesis Page</a>
-        </nav>
+    <section className={`${panelClass} mb-6 px-5 py-6 sm:px-7`} aria-label="Unified home — Alpha Genesis, Quantum Oracle and Northwave">
+      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-sky-600 dark:text-sky-300">
+        <Sparkles className="h-4 w-4" aria-hidden="true" />
+        Unified Portal · Owner Travis Bartlett
+      </div>
+      <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50 sm:text-3xl">
+        One home. Three doors.
+      </h2>
+      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+        Alpha Genesis, Quantum Oracle and Northwave together in one app/website. Each door opens
+        its live app or section; Alpha Genesis and Quantum Oracle keep their own live services
+        and backends — nothing was merged away or deleted.{' '}
+        <a href="/genesis" className="font-semibold text-sky-700 hover:underline dark:text-sky-300">
+          Visit the Genesis Clearing Technologies 5D page
+        </a>
+        .
+      </p>
 
-        <div className="flex min-h-[72vh] flex-col items-center justify-center py-14">
-          <div className="text-xs uppercase tracking-[.34em] text-sky-300 [text-shadow:0_0_18px_rgba(56,189,248,.8)]">
-            One doorway · Every world connected · Owner Travis Bartlett
-          </div>
-          <h2 className="mt-5 bg-gradient-to-r from-white via-sky-300 to-violet-300 bg-clip-text text-5xl font-black leading-[.98] tracking-tight text-transparent drop-shadow-[0_0_26px_rgba(56,189,248,.35)] sm:text-7xl">
-            Genesis Clearing
-            <br />
-            Technologies
-          </h2>
-          <p className="mt-3 text-base tracking-[.08em] text-sky-100 [text-shadow:0_2px_18px_#000] sm:text-xl">
-            genesisclearingtechnologies.net · Alpha Genesis · Quantum Oracle · Northwave
+      <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+        {/* Door 1 — Alpha Genesis */}
+        <article className={doorClass}>
+          <span className="inline-flex w-fit rounded-xl bg-sky-600/10 p-3 text-sky-600 dark:bg-sky-400/10 dark:text-sky-300">
+            <Globe className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-50">Alpha Genesis</h3>
+          <p className="mt-1 flex-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            Markets, multi-chain wallet, stocks &amp; bots (paper), AGW wrap and the
+            Interledger Trading Zone — right here in this app, with honest paper/demo labels.
           </p>
-          <div
-            aria-hidden="true"
-            className="ag-orb relative mx-auto my-10 h-32 w-32 rounded-full sm:h-[150px] sm:w-[150px]"
-            style={{
-              background:
-                'radial-gradient(circle at 34% 30%,#fff 0 4%,#7dd3fc 16%,#2563eb 42%,#1e1b4b 72%,transparent 74%)',
-              boxShadow: '0 0 70px rgba(56,189,248,.75),0 0 150px rgba(167,139,250,.45)',
-            }}
-          />
-          <p className="mx-auto max-w-2xl text-lg leading-relaxed text-slate-200 [text-shadow:0_2px_16px_#000] sm:text-[22px]">
-            Step into the 5D future Travis Bartlett is building — Alpha Genesis markets and AI,
-            the Quantum Oracle builder suite, and Northwave business, all connected from this one
-            page. No panels. No boxes. Just open space and light.
+          <button
+            type="button"
+            onClick={onOpenAlpha}
+            className="mt-4 inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-500"
+          >
+            Open Alpha Genesis
+          </button>
+          <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
+            All existing Alpha sections stay in the menu.
           </p>
-          <div className="mt-9 flex flex-wrap justify-center gap-3.5">
-            <button type="button" onClick={onOpenAlpha} className={`${btn} bg-gradient-to-r from-sky-300 to-violet-400`}>
-              <Globe className="h-5 w-5" aria-hidden="true" /> Enter Alpha Genesis
-            </button>
-            <button type="button" onClick={onOpen} className={btnAlt}>
-              <Sparkles className="h-5 w-5" aria-hidden="true" /> Open Quantum Oracle
-            </button>
-            <a href="#selections" className={btnAlt}>
-              Best Advertising Selections
-            </a>
-          </div>
-        </div>
+        </article>
 
-        <div className="pb-6">
-          <h3 className="text-4xl font-black [text-shadow:0_0_30px_rgba(167,139,250,.55)] sm:text-5xl">Everything, connected</h3>
-          <p className="mx-auto mt-3 max-w-2xl leading-relaxed text-slate-300 [text-shadow:0_2px_14px_#000]">
-            Every door is live. Alpha Genesis and Quantum Oracle keep their own services and
-            backends — this page is the shared front door, nothing merged away or deleted.
+        {/* Door 2 — Quantum Oracle */}
+        <article className={doorClass}>
+          <span className="inline-flex w-fit rounded-xl bg-violet-600/10 p-3 text-violet-600 dark:bg-violet-400/10 dark:text-violet-300">
+            <Sparkles className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-50">Quantum Oracle</h3>
+          <p className="mt-1 flex-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            The Oracle Suite: builder, connectors, tools, preview, API keys and business —
+            embedded inside Alpha, or open the full Oracle site.
           </p>
-          <div className="mx-auto mt-10 max-w-3xl">
-            <div className={row}>
-              <h4 className="text-2xl font-extrabold sm:text-3xl">Alpha Genesis</h4>
-              <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Markets, multi-chain wallet, stocks &amp; bots, AGW wrap and the Interledger Trading Zone. Paper/demo trading, honest labels.</p>
-              <button type="button" onClick={onOpenAlpha} className={go}>Enter →</button>
-            </div>
-            <div className={row}>
-              <h4 className="text-2xl font-extrabold sm:text-3xl">AI Brain &amp; Premium</h4>
-              <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Talk with Alpha&apos;s AI Brain, join the waitlist, climb the paper leaderboard. Alpha Pro $19 CAD/mo · Operator $49 CAD/mo — premium tool access, not a trading deposit.</p>
-              <button type="button" onClick={onOpenGrowth} className={go}>Talk &amp; join →</button>
-            </div>
-            <div className={row}>
-              <h4 className="text-2xl font-extrabold sm:text-3xl">Quantum Oracle</h4>
-              <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">The builder suite inside Alpha: blueprint ideas, preview creations, connect tools, mint API keys.</p>
-              <button type="button" onClick={onOpen} className={go}>Build →</button>
-            </div>
-            <div className={row}>
-              <h4 className="text-2xl font-extrabold sm:text-3xl">Northwave</h4>
-              <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Travis Bartlett&apos;s company door: business intake, subscriptions and creator monetization in the Oracle Business hub.</p>
-              <a href={`${QUANTUM_ORACLE_BASE_URL}/business`} target="_blank" rel="noopener noreferrer" className={go}>Open business →</a>
-            </div>
-            <div className={row}>
-              <h4 className="text-2xl font-extrabold sm:text-3xl">Waitlist &amp; Leaderboard</h4>
-              <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Reserve your spot, refer friends, and compete on paper trading only — no real money at risk.</p>
-              <button type="button" onClick={onOpenGrowth} className={go}>Join free →</button>
-            </div>
-            <div className={row}>
-              <h4 className="text-2xl font-extrabold sm:text-3xl">Genesis Clearing Technologies</h4>
-              <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">The 5D advertising page for genesisclearingtechnologies.net, ready for the custom domain.</p>
-              <a href="/genesis" className={go}>Visit →</a>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={onOpen}
+            className="mt-4 inline-flex items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-violet-500"
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            Open Quantum Oracle Suite
+          </button>
+          <a
+            href={`${QUANTUM_ORACLE_BASE_URL}/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-violet-700 hover:underline dark:text-violet-300"
+          >
+            Open full Oracle
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        </article>
 
-          <div id="selections" className="scroll-mt-24 pb-2 pt-16">
-            <h3 className="text-4xl font-black [text-shadow:0_0_30px_rgba(167,139,250,.55)] sm:text-5xl">Best advertising selections</h3>
-            <p className="mx-auto mt-3 max-w-2xl leading-relaxed text-slate-300 [text-shadow:0_2px_14px_#000]">The picks worth putting in front of the world first.</p>
-            <div className="mx-auto mt-10 max-w-3xl">
-              <div className={row}>
-                <h4 className="text-2xl font-extrabold sm:text-3xl">Alpha Pro</h4>
-                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">More Alpha Genesis tool access, premium limits and AI Brain power. Premium payment — not a trading deposit.</p>
-                <span className="text-2xl font-black text-amber-200 [text-shadow:0_0_22px_rgba(251,191,36,.55)] sm:text-3xl">$19 CAD/mo</span>
-                <button type="button" onClick={onOpenGrowth} className={go}>Get Alpha Pro →</button>
-              </div>
-              <div className={row}>
-                <h4 className="text-2xl font-extrabold sm:text-3xl">Operator</h4>
-                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">The full operator tier for power users running the whole Alpha Genesis toolkit.</p>
-                <span className="text-2xl font-black text-amber-200 [text-shadow:0_0_22px_rgba(251,191,36,.55)] sm:text-3xl">$49 CAD/mo</span>
-                <button type="button" onClick={onOpenGrowth} className={go}>Get Operator →</button>
-              </div>
-              <div className={row}>
-                <h4 className="text-2xl font-extrabold sm:text-3xl">Oracle Builder</h4>
-                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Describe it, blueprint it, preview it. Games, websites, software and inventions start in Quantum Oracle.</p>
-                <button type="button" onClick={onOpen} className={go}>Start building →</button>
-              </div>
-              <div className={row}>
-                <h4 className="text-2xl font-extrabold sm:text-3xl">Northwave Services</h4>
-                <p className="min-w-[240px] flex-1 leading-relaxed text-slate-300 [text-shadow:0_2px_12px_#000]">Business intake and creator monetization through the Northwave hub in Quantum Oracle.</p>
-                <a href={`${QUANTUM_ORACLE_BASE_URL}/business`} target="_blank" rel="noopener noreferrer" className={go}>Work with Northwave →</a>
-              </div>
-            </div>
-          </div>
-          <p className="mx-auto mt-12 max-w-2xl leading-relaxed text-amber-200 [text-shadow:0_2px_14px_#000]">
-            Honest labels, always: paper/demo trading stays paper/demo. AGW is demo/testnet with
-            no real market yet. Premium pays for tool access, not a trading deposit. No profit
-            promises — ever.
+        {/* Door 3 — Northwave */}
+        <article className={doorClass}>
+          <span className="inline-flex w-fit rounded-xl bg-emerald-600/10 p-3 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300">
+            <Building2 className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-50">Northwave</h3>
+          <p className="mt-1 flex-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            Travis Bartlett&apos;s company door: business intake, subscriptions and creator
+            monetization. Honest label — the Northwave business hub currently lives in Quantum
+            Oracle&apos;s Business section; there is no separate Northwave app yet.
           </p>
-          <p className="mt-10 text-sm leading-loose text-slate-400">
-            Genesis Clearing Technologies · Owner Travis Bartlett · Northwave Automation
-          </p>
-        </div>
+          <a
+            href={`${QUANTUM_ORACLE_BASE_URL}/business`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-4 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-500"
+          >
+            Open Northwave Business Hub
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          </a>
+          <button
+            type="button"
+            onClick={onOpen}
+            className="mt-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+          >
+            Or open it inside Alpha (Oracle Suite → Business)
+          </button>
+        </article>
       </div>
     </section>
   );
