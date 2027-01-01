@@ -67,6 +67,7 @@ import {
   QuantumOraclePortal,
 } from './components/QuantumOraclePortal';
 import { OwnerAnalyticsPanel } from './components/OwnerAnalyticsPanel';
+import { SwingBotPanel } from './components/SwingBotPanel';
 import { DemoPoolPanel } from './components/DemoPoolPanel';
 import { OwnerAdmin } from './components/OwnerAdmin';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -3767,6 +3768,9 @@ export default function App() {
               onOpenAccount={() => setAccountPanelOpen(true)}
             />
           )}
+
+          {/* SWING BOT (owner only; renders nothing for other roles) */}
+          {layer === 'analytics' && <SwingBotPanel alphaUser={alphaUser} />}
 
           {/* DIAGNOSTICS & STATUS */}
           {layer === 'diagnostics' && (
