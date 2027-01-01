@@ -26,6 +26,7 @@ import { registerOperatorKrakenRoutes } from './server/operatorKraken.ts';
 import { registerWrappedNftRoutes } from './server/wrappedNfts.ts';
 import { registerAgwMinerRoutes } from './server/agwMiner.ts';
 import { registerOwnerEditRoutes } from './server/ownerEdit.ts';
+import { registerSwingBotRoutes } from './server/swingBot.ts';
 import { buildZoneConfigSummary, buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneConfigSummary, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { alphaAiProviderOrder, isFreeAlphaAiModel } from './server/alphaAiProviderOrder.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
@@ -646,6 +647,10 @@ async function startServer() {
   // Owner-only panel edit controls (assets/wrappers/fees/premium/NFT/miner;
   // Gate 3 + Kraken keys + secrets never editable from panels).
   registerOwnerEditRoutes(app);
+  // Owner-only Kraken swing-rotation bot (docs/swing-bot.md). Disabled and
+  // dry-run by default; trades only with SWING_BOT_ENABLED=true and
+  // SWING_BOT_DRY_RUN=false set in Render.
+  registerSwingBotRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {
