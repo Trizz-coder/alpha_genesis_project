@@ -51,6 +51,7 @@ import type {
   WalletAddresses,
 } from './AlphaGenesisMultiChainWallet';
 import { TokenBadge } from './TokenBadges';
+import { KrakenBalancePanel } from './KrakenBalancePanel';
 import {
   RiskPolicy,
   evaluateCashOutCompliance,
@@ -1067,6 +1068,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
           {/* TAB 1: LIVE KRAKEN CAD CASH-OUT */}
           {activeTab === 'kraken_cad' && (
             <div className="space-y-5">
+              <KrakenBalancePanel alphaUser={alphaUser} />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-slate-700 dark:text-slate-200">
                   Real CAD Bank Cash-Out via Kraken (wallet → Kraken → Interac / EFT)

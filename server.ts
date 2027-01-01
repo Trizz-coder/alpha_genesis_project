@@ -4090,6 +4090,62 @@ async function startServer() {
     });
   });
 
+  // Read-only Kraken balance check (owner only). Proves Kraken accepts the
+  // server key without moving money: calls only Kraken's private Balance
+  // endpoint via KrakenClient.getBalances(). No order/withdraw path here,
+  // Gate 3 unchanged. Fails closed: owner session or x-owner-api-token
+  // required (isZoneOwnerRequest), operators get no Kraken access.
+  app.get('/api/kraken/balance', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isZoneOwnerRequest(req)) {
+      res.status(401).json({
+        ok: false,
+        krakenConfigured: Boolean(getServerKrakenKeys()),
+        error: 'Owner only: sign in as Travis (Owner) to check the Kraken balance.',
+      });
+      return;
+    }
+    const keys = getServerKrakenKeys();
+    if (!keys) {
+      res.status(503).json({
+        ok: false,
+        krakenConfigured: false,
+        error:
+          'Kraken API keys are not configured. Add KRAKEN_API_KEY and KRAKEN_API_SECRET in Render Dashboard > alpha-genesis-env Environment Group first.',
+      });
+      return;
+    }
+    try {
+      const raw = await new KrakenClient(keys).getBalances();
+      const friendly: Record<string, string> = {
+        XXBT: 'BTC', XBT: 'BTC', XETH: 'ETH', ZCAD: 'CAD', ZUSD: 'USD',
+        ZEUR: 'EUR', XXRP: 'XRP', XLTC: 'LTC', XXLM: 'XLM', XXDG: 'DOGE',
+      };
+      const balances = Object.entries(raw || {})
+        .filter(([, amount]) => Number.isFinite(Number(amount)))
+        .map(([krakenAsset, amount]) => ({
+          asset: friendly[krakenAsset] || krakenAsset.replace(/^[XZ]/, ''),
+          krakenAsset,
+          amount: String(amount),
+        }))
+        .sort((a, b) => Number(b.amount) - Number(a.amount));
+      res.json({
+        ok: true,
+        readOnly: true,
+        krakenConfigured: true,
+        balances,
+        checkedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        readOnly: true,
+        krakenConfigured: true,
+        error: err instanceof Error ? err.message : 'Kraken balance check failed.',
+      });
+    }
+  });
+
   app.get('/api/cashout/quote', async (req, res) => {
     try {
       const asset = parseCashOutAssetOrAgw(req.query.asset);
