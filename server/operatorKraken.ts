@@ -18,7 +18,7 @@ import { premiumCheckoutStatus } from './premiumCheckout.ts';
 
 const operatorAllowlist = (
   process.env.OPERATOR_OWNER_ALLOWLIST ||
-  'Nicole Courtorielle|nikkicourtorielle@gmail.com;Justin Thomas|jtlovesnikki1980@gmail.com;Mitchell Keenan|mitchellkeenan43@gmail.com;Ariel Rose|arielrose03@gmail.com'
+  'Nicole Courtorielle|nikkicourtorielle@gmail.com;Justin Thomas|jtlovesnikki1980@gmail.com;Mitchell Keenan|mitchellkeenan43@gmail.com;Ariel Rose|arielrose03@gmail.com;Colin Bartlett|cabartlett25@gmail.com'
 )
   .split(';')
   .map((entry) => {
