@@ -103,6 +103,7 @@ export function OwnerAnalyticsPanel({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showEmails, setShowEmails] = useState(false);
+  const [owners, setOwners] = useState<Array<{ email: string; primary: boolean; registered: boolean; displayName: string | null }> | null>(null);
 
   const refresh = useCallback(async () => {
     if (!isOwner) return;
@@ -114,6 +115,10 @@ export function OwnerAnalyticsPanel({
       });
       if (result?.ok === false) throw new Error(result?.error || 'Analytics unavailable');
       setData(result as Analytics);
+      try {
+        const ownersResult: any = await apiRequest('/api/owner/owners', { credentials: 'same-origin' });
+        if (ownersResult?.ok) setOwners(ownersResult.owners);
+      } catch { /* owners list is optional */ }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Analytics unavailable');
     } finally {
@@ -234,6 +239,25 @@ export function OwnerAnalyticsPanel({
               Owner AI runs are unlimited and not counted in usage.
             </p>
           </div>
+
+          {owners ? (
+            <div className={card}>
+              <h3 className="mb-2 font-semibold">Owners</h3>
+              <ul className="space-y-1 text-sm">
+                {owners.map((o) => (
+                  <li key={o.email}>
+                    {showEmails ? o.email : maskEmail(o.email)}
+                    {o.primary ? ' — primary owner' : ' — owner'}
+                    {o.registered ? '' : ' (not signed up yet)'}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-slate-500">
+                Add owners with OWNER_EMAILS in Render (comma-separated), then redeploy.
+                They become owner on next sign-in. See docs/multi-owner.md.
+              </p>
+            </div>
+          ) : null}
 
           <div className={card}>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

@@ -19,12 +19,11 @@ import {
   getAlphaDbPool,
   sessionFromRequest,
 } from './alphaAuth.ts';
-
-const OWNER_EMAIL = (process.env.OWNER_EMAIL?.trim() || 'northwavemobile@gmail.com').toLowerCase();
+import { isOwnerEmail, ownerEmails, primaryOwnerEmail } from './owners.ts';
 
 function isOwner(req: express.Request): boolean {
   const session = sessionFromRequest(req);
-  return Boolean(session && (session.role === 'owner' || session.email.toLowerCase() === OWNER_EMAIL));
+  return Boolean(session && isOwnerEmail(session.email));
 }
 
 async function tableExists(db: Pool, name: string): Promise<boolean> {
@@ -123,7 +122,7 @@ export function registerAnalyticsRoutes(app: express.Express): void {
         recentSignups = recent.rows.map((r) => ({
           email: r.email,
           displayName: r.display_name,
-          role: r.role,
+          role: isOwnerEmail(r.email) ? 'owner' : 'user',
           createdAt: new Date(r.created_at).toISOString(),
           lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
         }));
@@ -277,5 +276,49 @@ export function registerAnalyticsRoutes(app: express.Express): void {
           'Database is configured but unreachable. Check DATABASE_URL in Render Dashboard > alpha-genesis-env Environment Group.',
       });
     }
+  });
+
+  // Read-only owners list. Env config (OWNER_EMAIL / OWNER_EMAILS in Render)
+  // is the source of truth; there is deliberately no DB editor that could
+  // lock the primary owner out. See docs/multi-owner.md.
+  app.get('/api/owner/owners', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isOwner(req)) {
+      return res.status(401).json({ ok: false, error: 'Owner sign-in required.' });
+    }
+    const configured = ownerEmails();
+    const primary = primaryOwnerEmail();
+    let registered: Array<{ email: string; displayName: string | null; lastLoginAt: string | null }> = [];
+    const db = getAlphaDbPool();
+    if (db && accountsDatabaseConfigured()) {
+      try {
+        if (await tableExists(db, 'alpha_users')) {
+          const r = await db.query<{ email: string; display_name: string | null; last_login_at: string | null }>(
+            'SELECT email, display_name, last_login_at FROM alpha_users WHERE lower(email) = ANY($1::text[])',
+            [configured],
+          );
+          registered = r.rows.map((row) => ({
+            email: row.email.toLowerCase(),
+            displayName: row.display_name,
+            lastLoginAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : null,
+          }));
+        }
+      } catch (err) {
+        console.error('Owners list DB unavailable:', err instanceof Error ? err.message : err);
+      }
+    }
+    const byEmail = new Map(registered.map((r) => [r.email, r]));
+    return res.json({
+      ok: true,
+      primaryOwnerEmail: primary,
+      owners: configured.map((email) => ({
+        email,
+        primary: email === primary,
+        registered: byEmail.has(email),
+        displayName: byEmail.get(email)?.displayName ?? null,
+        lastLoginAt: byEmail.get(email)?.lastLoginAt ?? null,
+      })),
+      note: 'Add owners via OWNER_EMAILS in Render (comma-separated), then redeploy. See docs/multi-owner.md.',
+    });
   });
 }
