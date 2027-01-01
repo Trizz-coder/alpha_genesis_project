@@ -53,6 +53,7 @@ import type {
 import { TokenBadge } from './TokenBadges';
 import { KrakenBalancePanel } from './KrakenBalancePanel';
 import { KrakenTinyTestPanel } from './KrakenTinyTestPanel';
+import { KrakenLiveBotPanel } from './KrakenLiveBotPanel';
 import {
   RiskPolicy,
   evaluateCashOutCompliance,
@@ -1071,6 +1072,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
             <div className="space-y-5">
               <KrakenBalancePanel alphaUser={alphaUser} />
               <KrakenTinyTestPanel alphaUser={alphaUser} liveEnabledByOwner={gates.liveEnabledByOwner} />
+              <KrakenLiveBotPanel alphaUser={alphaUser} liveEnabledByOwner={gates.liveEnabledByOwner} />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-slate-700 dark:text-slate-200">
                   Real CAD Bank Cash-Out via Kraken (wallet → Kraken → Interac / EFT)

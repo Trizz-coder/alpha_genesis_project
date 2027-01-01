@@ -27,6 +27,7 @@ import { registerWrappedNftRoutes } from './server/wrappedNfts.ts';
 import { registerAgwMinerRoutes } from './server/agwMiner.ts';
 import { registerOwnerEditRoutes } from './server/ownerEdit.ts';
 import { registerSwingBotRoutes } from './server/swingBot.ts';
+import { registerLiveBotRoutes } from './server/liveBot.ts';
 import { buildZoneConfigSummary, buildZoneSteps, dryRunBlockers, isPublicHttpsRpc, mnemonicWordCountOk, type ZoneConfigSummary, type ZoneStepsInput } from './server/zoneSteps.ts';
 import { alphaAiProviderOrder, isFreeAlphaAiModel } from './server/alphaAiProviderOrder.ts';
 import { cryptoWaitReady, mnemonicGenerate, mnemonicValidate } from '@polkadot/util-crypto';
@@ -652,6 +653,10 @@ async function startServer() {
   // dry-run by default; trades only with SWING_BOT_ENABLED=true and
   // SWING_BOT_DRY_RUN=false set in Render.
   registerSwingBotRoutes(app);
+  // Owner-only live-money Kraken bot (Travis's confirmed limits: $30 cap /
+  // $10 per trade / 10 per day / $3 daily stop). Armed-but-OFF by default;
+  // only Travis enables it, after Gate 3. See server/liveBot.ts.
+  registerLiveBotRoutes(app);
 
   app.post('/api/ilp/prepare', async (req, res) => {
     try {
