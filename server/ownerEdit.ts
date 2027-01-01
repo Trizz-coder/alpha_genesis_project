@@ -97,7 +97,7 @@ async function saveSettings(settings: PanelSettings, actor: string, action: stri
 
 // Travis (primary owner account) AND every Root Operator Simulator owner on
 // the allowlist (Nicole Courtorielle, Justin Thomas, Mitchell Keenan, Ariel
-// Rose, Colin Bartlett) share the same panel-edit scope, so operators can update panels when
+// Rose, Colin Bartlett, Michael Bartlett) share the same panel-edit scope, so operators can update panels when
 // Travis is not around. Travis can reset defaults anytime and revoke an
 // operator via OPERATOR_OWNER_ALLOWLIST. Audit records name + email + via.
 function editor(req: express.Request): { email: string; name: string; via: string; actor: string } | null {
@@ -180,7 +180,7 @@ export function registerOwnerEditRoutes(app: express.Express): void {
     const ed = editor(req);
     res.json({ ok: true, settings, defaults: DEFAULT_PANEL_SETTINGS, canEdit: Boolean(ed),
       editor: ed ? { email: ed.email, name: ed.name, via: ed.via } : null,
-      editors: 'Travis (primary owner) + Root Operator Simulator owners: Nicole Courtorielle, Justin Thomas, Mitchell Keenan, Ariel Rose, Colin Bartlett', storage, durable,
+      editors: 'Travis (primary owner) + Root Operator Simulator owners: Nicole Courtorielle, Justin Thomas, Mitchell Keenan, Ariel Rose, Colin Bartlett, Michael Bartlett', storage, durable,
       locked: ['Gate 3 live-money switch', 'Kraken keys', 'Secrets / owner token'],
       note: ed ? `Owner edit mode (${ed.name}): changes save to the database and are audit-logged under your name.`
                : 'Read-only. Sign in as Travis (owner) or Root Operator Simulator to edit panels.' });
