@@ -17,6 +17,7 @@ import {
   getAlphaDbPool,
   sessionFromRequest,
 } from './alphaAuth.ts';
+import { isOwnerEmail } from './owners.ts';
 
 export type AlphaPlan = 'free' | 'premium' | 'owner';
 export type AlphaPlanTier = 'pro' | 'operator' | 'owner' | null;
@@ -48,7 +49,6 @@ export function planLabelFor(plan: AlphaPlan, tier?: string | null): string {
 }
 
 const SECRETS_LOCATION = 'Render Dashboard > alpha-genesis-env Environment Group';
-const OWNER_EMAIL = (process.env.OWNER_EMAIL?.trim() || 'northwavemobile@gmail.com').toLowerCase();
 
 function envInt(name: string, fallback: number): number {
   const n = Number(process.env[name]);
@@ -183,7 +183,7 @@ async function requireDb(): Promise<Pool> {
 export async function resolvePlan(req: express.Request): Promise<{ plan: AlphaPlan; tier: AlphaPlanTier; planLabel: string; actor: string; email: string | null }> {
   const session = sessionFromRequest(req);
   if (!session) return { plan: 'free', tier: null, planLabel: 'Free', actor: `ip:${clientIp(req)}`, email: null };
-  if (session.role === 'owner' || session.email.toLowerCase() === OWNER_EMAIL) {
+  if (isOwnerEmail(session.email)) {
     return { plan: 'owner', tier: 'owner', planLabel: 'Owner', actor: `user:${session.sub}`, email: session.email };
   }
   let plan: AlphaPlan = 'free';
@@ -269,7 +269,7 @@ export async function consumeAiAllowance(
 
 function requireOwner(req: express.Request): { email: string } {
   const session = sessionFromRequest(req);
-  if (!session || (session.role !== 'owner' && session.email.toLowerCase() !== OWNER_EMAIL)) {
+  if (!session || !isOwnerEmail(session.email)) {
     throw new GrowthError(401, 'Owner sign-in required.');
   }
   return { email: session.email };
@@ -483,8 +483,8 @@ export function registerGrowthRoutes(app: express.Express): void {
       if (!selected) {
         throw new GrowthError(400, 'Plan must be Free, Alpha Pro, Operator, or Owner.');
       }
-      // Travis is always Owner; a manual grant can never downgrade him.
-      if (email === OWNER_EMAIL) selected = normalizeOwnerPlanChoice('owner')!;
+      // Owners are always Owner plan; a manual grant can never downgrade them.
+      if (isOwnerEmail(email)) selected = normalizeOwnerPlanChoice('owner')!;
       const db = await requireDb();
       const user = await db.query<{ id: string }>(
         'SELECT id FROM alpha_users WHERE lower(email) = $1',

@@ -35,6 +35,7 @@ interface SwingStatus {
   openOrders: SwingOpenOrder[];
   lastCheckAt: string | null;
   lastAction: string | null;
+  canControl?: boolean;
 }
 
 const card =
@@ -156,7 +157,8 @@ export function SwingBotPanel({ alphaUser }: { alphaUser: AlphaUser | null }) {
           <h2 className="text-xl font-bold">Swing Bot — Kraken BTC/CAD</h2>
           <p className="mt-1 text-sm text-slate-500">
             Buy low, sell high, wait for the dip, buy low again. Sells half at +4%, buys back
-            4% lower. Owner only.
+            4% lower. Owners can view; only the primary owner controls it — this bot trades
+            the primary owner&apos;s Kraken account. Per-owner bots are a later phase.
           </p>
         </div>
         <span
@@ -248,6 +250,8 @@ export function SwingBotPanel({ alphaUser }: { alphaUser: AlphaUser | null }) {
         >
           Refresh
         </button>
+        {status?.canControl ? (
+          <>
         <button
           type="button"
           className={btn}
@@ -286,6 +290,10 @@ export function SwingBotPanel({ alphaUser }: { alphaUser: AlphaUser | null }) {
           >
             {busy === 'kill' ? 'Stopping…' : 'Kill switch — stop bot'}
           </button>
+        )}
+          </>
+        ) : (
+          <p className="text-sm text-slate-500">View only — primary owner controls this bot.</p>
         )}
       </div>
       <p className="mt-3 text-xs text-slate-500">

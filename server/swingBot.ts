@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type express from 'express';
 import type { Pool } from 'pg';
 import { accountsDatabaseConfigured, getAlphaDbPool, sessionFromRequest } from './alphaAuth.ts';
+import { isOwnerEmail, isPrimaryOwnerEmail } from './owners.ts';
 
 // Alpha Genesis Kraken swing-rotation bot (owner's own account only).
 //
@@ -21,7 +22,6 @@ import { accountsDatabaseConfigured, getAlphaDbPool, sessionFromRequest } from '
 
 export const SWING_PAIR = 'XXBTZCAD'; // Kraken pair key for BTC/CAD spot
 const KRAKEN_API_BASE = 'https://api.kraken.com';
-const OWNER_EMAIL = (process.env.OWNER_EMAIL?.trim() || 'northwavemobile@gmail.com').toLowerCase();
 
 export interface SwingConfig {
   enabled: boolean;
@@ -380,9 +380,22 @@ export async function runSwingTick(source: 'interval' | 'manual'): Promise<{ ok:
 }
 
 // --- Owner-only routes ---------------------------------------------------------
+// Any owner may view status; only the primary owner (OWNER_EMAIL, Travis)
+// may run/kill/resume, since the bot trades his Kraken account. Per-owner
+// bots are a later phase. OWNER_API_TOKEN remains a primary-level control.
 function requireOwner(req: express.Request): boolean {
   const session = sessionFromRequest(req);
-  if (session && (session.role === 'owner' || session.email.toLowerCase() === OWNER_EMAIL)) return true;
+  if (session && isOwnerEmail(session.email)) return true;
+  return hasOwnerApiToken(req);
+}
+
+function requirePrimaryOwner(req: express.Request): boolean {
+  const session = sessionFromRequest(req);
+  if (session && isPrimaryOwnerEmail(session.email)) return true;
+  return hasOwnerApiToken(req);
+}
+
+function hasOwnerApiToken(req: express.Request): boolean {
   const expected = process.env.OWNER_API_TOKEN?.trim() || '';
   const given = String(req.headers['x-owner-api-token'] || '');
   return Boolean(expected && given && given.length === expected.length &&
@@ -418,11 +431,11 @@ export async function swingBotStatus() {
 export function registerSwingBotRoutes(app: express.Express): void {
   app.get('/api/swing-bot/status', async (req, res) => {
     if (!requireOwner(req)) return res.status(401).json({ ok: false, error: 'Owner sign-in required.' });
-    res.json(await swingBotStatus());
+    res.json({ ...(await swingBotStatus()), canControl: requirePrimaryOwner(req) });
   });
 
   app.post('/api/swing-bot/run-once', async (req, res) => {
-    if (!requireOwner(req)) return res.status(401).json({ ok: false, error: 'Owner sign-in required.' });
+    if (!requirePrimaryOwner(req)) return res.status(403).json({ ok: false, error: 'Primary owner sign-in required to control the swing bot.' });
     const result = await runSwingTick('manual');
     res.json({ ...result, status: await swingBotStatus() });
   });
@@ -431,7 +444,7 @@ export function registerSwingBotRoutes(app: express.Express): void {
   // Kraken orders (they remain governed by their limit prices); cancel
   // those manually on Kraken if desired.
   app.post('/api/swing-bot/kill', async (req, res) => {
-    if (!requireOwner(req)) return res.status(401).json({ ok: false, error: 'Owner sign-in required.' });
+    if (!requirePrimaryOwner(req)) return res.status(403).json({ ok: false, error: 'Primary owner sign-in required to control the swing bot.' });
     const cfg = swingConfig();
     const state = await loadState(cfg);
     state.halted = true;
@@ -444,7 +457,7 @@ export function registerSwingBotRoutes(app: express.Express): void {
   });
 
   app.post('/api/swing-bot/resume', async (req, res) => {
-    if (!requireOwner(req)) return res.status(401).json({ ok: false, error: 'Owner sign-in required.' });
+    if (!requirePrimaryOwner(req)) return res.status(403).json({ ok: false, error: 'Primary owner sign-in required to control the swing bot.' });
     const cfg = swingConfig();
     const state = await loadState(cfg);
     state.halted = false;

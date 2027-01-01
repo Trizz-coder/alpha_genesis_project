@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type express from 'express';
 import { Pool } from 'pg';
+import { isOwnerEmail } from './owners.ts';
 
 // Alpha Genesis accounts — owned by Travis Bartlett / Northwave Automation.
 // Accounts live in PostgreSQL (Render) via DATABASE_URL. No Firebase/Google.
@@ -28,7 +29,6 @@ interface DbUserRow {
   created_at: Date | string;
 }
 
-const OWNER_EMAIL = (process.env.OWNER_EMAIL?.trim() || 'northwavemobile@gmail.com').toLowerCase();
 const SESSION_COOKIE = 'alpha_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 
@@ -280,7 +280,7 @@ function toAlphaUser(row: DbUserRow): AlphaUser {
     uid: row.id,
     email: row.email,
     displayName: row.display_name,
-    role: row.email.toLowerCase() === OWNER_EMAIL ? 'owner' : row.role,
+    role: isOwnerEmail(row.email) ? 'owner' : 'user',
     createdAt: new Date(row.created_at).toISOString(),
   };
 }
@@ -330,7 +330,7 @@ export function registerAlphaAuthRoutes(app: express.Express): void {
       const db = await requireDb();
       const existing = await db.query('SELECT id FROM alpha_users WHERE lower(email) = $1', [email]);
       if (existing.rowCount) throw new AuthError(409, 'An account with that email already exists. Sign in instead.');
-      const role: AlphaRole = email === OWNER_EMAIL ? 'owner' : 'user';
+      const role: AlphaRole = isOwnerEmail(email) ? 'owner' : 'user';
       const id = crypto.randomUUID();
       const passwordHash = await hashPassword(password);
       const inserted = await db.query<DbUserRow>(
@@ -365,10 +365,12 @@ export function registerAlphaAuthRoutes(app: express.Express): void {
       const row = found.rows[0];
       const ok = await verifyPassword(password, row?.password_hash || (await dummyHash()));
       if (!row || !ok) throw new AuthError(401, 'Email or password is incorrect.');
-      // Owner email always carries owner role, even if created before this rule.
-      if (email === OWNER_EMAIL && row.role !== 'owner') {
-        await db.query("UPDATE alpha_users SET role = 'owner', updated_at = now() WHERE id = $1", [row.id]);
-        row.role = 'owner';
+      // Owner-list emails always carry owner role, even if the account was
+      // created before being added; removed owners are demoted likewise.
+      const desiredRole: AlphaRole = isOwnerEmail(email) ? 'owner' : 'user';
+      if (row.role !== desiredRole) {
+        await db.query('UPDATE alpha_users SET role = $2, updated_at = now() WHERE id = $1', [row.id, desiredRole]);
+        row.role = desiredRole;
       }
       await db.query('UPDATE alpha_users SET last_login_at = now() WHERE id = $1', [row.id]);
       const user = toAlphaUser(row);
@@ -419,7 +421,7 @@ export function registerAlphaAuthRoutes(app: express.Express): void {
         uid: session.sub,
         email: session.email,
         displayName: session.name,
-        role: session.role,
+        role: isOwnerEmail(session.email) ? 'owner' : 'user',
         createdAt: new Date(session.iat * 1000).toISOString(),
       } satisfies AlphaUser,
     });
