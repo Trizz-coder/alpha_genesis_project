@@ -25,6 +25,20 @@ interface LiveBotStatus {
   today: { day: string; trades: number; pnlCad: number };
   lastTickAt: string | null;
   lastSignal: string | null;
+  orchestration: {
+    at: string;
+    regime: string;
+    netScore: number;
+    decision: string;
+    threshold: number;
+    atrPct: number;
+    stopPct: number;
+    reason: string;
+    votes: Array<{
+      algoId: string; label: string; role: string; score: number;
+      effectiveWeight: number; contribution: number; note: string;
+    }>;
+  } | null;
   persisted: boolean;
   krakenConfigured: boolean;
   log: Array<{ at: string; msg: string }>;
@@ -108,15 +122,36 @@ export function KrakenLiveBotPanel({
       </div>
 
       <p className="text-slate-600 dark:text-slate-300">
-        Strategy, both ways: hourly BTC/CAD, one rotation leg at a time. BUY-LOW: buy up to
-        $10 when RSI(14) &lt; 35 and price above SMA(20); sell that bot-bought BTC when RSI(14)
-        &gt; 65, or +2% above bot entry, or −1.5% below it. SELL-HIGH: sell up to $10 of
-        allocated available BTC when RSI(14) &gt; 65; buy it back when RSI(14) &lt; 35, or −2%
-        below avg sell price, or +1.5% above it (stop). Exposure = buy-low net spent +
-        allocated slice value + sold-leg basis, capped at $30. Checks every 5 minutes while
-        the app server is awake (free hosting sleeps when idle, so the bot pauses then).
-        Strategy is unproven live — no profit promise.
+        Strategy: <strong>all 7 algorithms orchestrated</strong> into one net decision, both
+        ways, hourly BTC/CAD, one rotation leg at a time. Trend, Mean Reversion, Momentum and
+        Volatility Breakout vote directionally; Stat Arb/Pairs and Grid vote signal-only and
+        never place their own orders; VWAP/TWAP only sets the ATR stop size. The market regime
+        (TREND / MEAN_REVERT / HIGH_VOL_BREAKOUT / LOW_VOL_RANGE) weights each vote; net score
+        inside ±0.25 means NO TRADE. Net ≥ +0.25 buys up to $10, net ≤ −0.25 sells up to $10
+        of allocated available BTC. Exits on opposite net flip, +2%/−2% target, or ATR stop
+        (clamped 1%–2.5%). Exposure capped at $30. Checks every 5 minutes while the app
+        server is awake (free hosting sleeps when idle, so the bot pauses then). Strategy is
+        unproven live — no profit promise.
       </p>
+
+      {status?.orchestration && (
+        <div className="space-y-1 rounded-lg border border-slate-400/40 p-3 text-slate-700 dark:text-slate-200">
+          <p>
+            <strong>7-algo decision:</strong> {status.orchestration.regime} regime · net{' '}
+            {status.orchestration.netScore >= 0 ? '+' : ''}
+            {status.orchestration.netScore.toFixed(2)} → {status.orchestration.decision}{' '}
+            (threshold ±{status.orchestration.threshold}) · ATR stop{' '}
+            {(status.orchestration.stopPct * 100).toFixed(2)}%
+          </p>
+          {status.orchestration.votes.map((v) => (
+            <p key={v.algoId} className="break-words">
+              {v.label} ({v.role}): vote {v.score >= 0 ? '+' : ''}{v.score.toFixed(2)} × weight{' '}
+              {v.effectiveWeight.toFixed(2)} — {v.note}
+            </p>
+          ))}
+          <p>{status.orchestration.reason}</p>
+        </div>
+      )}
 
       {status && (
         <div className="grid grid-cols-2 gap-2 text-slate-700 dark:text-slate-200 sm:grid-cols-4">
@@ -168,9 +203,11 @@ export function KrakenLiveBotPanel({
       {!on && confirming && (
         <div className="space-y-2 rounded-lg border border-rose-500/50 bg-rose-500/10 p-3">
           <p className="font-semibold text-slate-900 dark:text-slate-100">
-            Real money confirm: bot trades BOTH ways (buy-low and sell-high/buy-back) up to $30
-            total exposure, $10 per trade, 10 trades a day total, and stops itself at $3 daily
-            loss. Your 76,544 sell order is never touched. It starts checking immediately.
+            Real money confirm: ALL 7 ALGORITHMS run orchestrated into one net decision (pairs
+            and grid signal-only, VWAP/TWAP risk-only), bot trades BOTH ways (buy-low and
+            sell-high/buy-back) up to $30 total exposure, $10 per trade, 10 trades a day total,
+            and stops itself at $3 daily loss. Your 76,544 sell order is never touched. It
+            starts checking immediately.
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -180,6 +217,7 @@ export function KrakenLiveBotPanel({
                 void post('/api/kraken/live-bot/enable', {
                   liveEnabledByOwner,
                   confirmBothWays: true,
+                  confirmSevenAlgo: true,
                   confirmLimits: LIMITS,
                 })
               }

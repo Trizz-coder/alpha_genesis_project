@@ -2,6 +2,14 @@ import crypto from 'crypto';
 import type express from 'express';
 import { accountsDatabaseConfigured, getAlphaDbPool, sessionFromRequest } from './alphaAuth.ts';
 import { KrakenClient } from './alphaGenesisCashOutConverter.ts';
+import {
+  NET_EXIT_THRESHOLD,
+  orchestrateSevenAlgos,
+  pairSpreadZScore,
+  regimeWeightsTable,
+  type Orchestration,
+} from './sevenAlgoOrchestrator.ts';
+import type { Candle } from '../src/engine/unifiedSevenAlgoEngine.ts';
 
 // Alpha Genesis live-money Kraken trading bot (Travis's own account only).
 //
@@ -13,17 +21,22 @@ import { KrakenClient } from './alphaGenesisCashOutConverter.ts';
 // enables itself; enabling requires the owner session/token, the Gate 3
 // live flag, and a confirm payload restating the exact limits.
 //
-// Strategy rule, BOTH WAYS (stated verbatim in the UI, no profit promise):
-//   Hourly BTC/CAD candles, one rotation leg at a time.
-//   BUY-LOW side: BUY up to $10 when RSI(14) < 35 and price is above
-//   SMA(20). SELL that bot-bought BTC when RSI(14) > 65, or price is +2%
-//   above the bot's average entry, or -1.5% below it.
-//   SELL-HIGH side: when RSI(14) > 65, SELL up to $10 worth of BTC from a
-//   bot-allocated slice of AVAILABLE BTC (total balance minus BTC held by
-//   open orders, minus bot-bought BTC). BUY that BTC back when RSI(14) <
-//   35, or price is -2% below the bot's average sell price, or +1.5% above
-//   it (stop). Bought-back BTC returns to Travis's holdings; the CAD
-//   difference is the realized P&L of the rotation.
+// Strategy rule, ALL 7 ALGORITHMS ORCHESTRATED, BOTH WAYS (stated verbatim
+// in the UI, no profit promise): every tick all 7 algos (Trend, Mean
+// Reversion, Momentum, Volatility Breakout, Stat Arb/Pairs signal-only,
+// Grid signal-only, VWAP/TWAP ATR-risk-only) vote on hourly BTC/CAD; the
+// regime (TREND/MEAN_REVERT/HIGH_VOL_BREAKOUT/LOW_VOL_RANGE) weights the
+// votes and they net into ONE score. |net| < 0.25 = NO TRADE.
+//   BUY-LOW side: net score >= +0.25 (and RSI < 70 guard) BUYs up to $10.
+//   SELL that bot-bought BTC when net score <= -0.25, or price is +2%
+//   above entry, or ATR-scaled stop (1.5x hourly ATR, clamped 1%-2.5%)
+//   below it.
+//   SELL-HIGH side: net score <= -0.25 (and RSI > 30 guard) SELLs up to
+//   $10 of a bot-allocated slice of AVAILABLE BTC (total minus open-order
+//   holds, minus bot-bought). BUY back when net >= +0.25, or -2% below
+//   avg sell, or ATR-scaled stop above it. Bought-back BTC returns to
+//   Travis's holdings; CAD difference is realized P&L.
+// Pairs/grid never place their own orders; VWAP/TWAP only sizes the stop.
 // Bankroll accounting (never double-counted): exposure = net CAD spent on
 // the buy-low side + CAD value of the allocated sell slice at allocation
 // + allocation-value basis of BTC sold and awaiting buy-back. Exposure
@@ -78,6 +91,7 @@ interface BotState {
   log: BotLogLine[];
   lastTickAt: string | null;
   lastSignal: string | null;
+  lastOrchestration: Orchestration | null;
   persisted: boolean;
 }
 
@@ -98,6 +112,7 @@ const freshState = (): BotState => ({
   log: [],
   lastTickAt: null,
   lastSignal: null,
+  lastOrchestration: null,
   persisted: false,
 });
 
@@ -198,13 +213,19 @@ function rsi(values: number[], period = 14): number | null {
   return 100 - 100 / (1 + rs);
 }
 
-async function fetchCloses(): Promise<number[]> {
-  const res = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${PAIR}&interval=60`);
+async function fetchCandles(pair: string): Promise<Candle[]> {
+  const res = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=60`);
   if (!res.ok) throw new Error(`Kraken OHLC HTTP ${res.status}`);
   const data = (await res.json()) as { error?: string[]; result?: Record<string, unknown> };
   if (data.error?.length) throw new Error(`Kraken OHLC: ${data.error.join(', ')}`);
-  const rows = (data.result?.[PAIR] ?? []) as Array<[number, string, string, string, string, string, string, number]>;
-  return rows.map((r) => Number(r[4])).filter((n) => Number.isFinite(n) && n > 0);
+  const rows = (data.result?.[pair] ?? []) as Array<[number, string, string, string, string, string, string, number]>;
+  return rows
+    .map((r) => ({
+      timestampMs: Number(r[0]) * 1000,
+      open: Number(r[1]), high: Number(r[2]), low: Number(r[3]),
+      close: Number(r[4]), volume: Number(r[6]),
+    }))
+    .filter((c) => [c.open, c.high, c.low, c.close].every((n) => Number.isFinite(n) && n > 0));
 }
 
 // Apply a finished bot order's fill to bot accounting exactly once.
@@ -312,16 +333,29 @@ async function botTick(): Promise<void> {
       return;
     }
 
-    const closes = await fetchCloses();
+    const candles = await fetchCandles(PAIR);
+    const closes = candles.map((c) => c.close);
     const price = closes[closes.length - 1];
     const sma20 = sma(closes, 20);
     const rsi14 = rsi(closes, 14);
-    if (!price || sma20 === null || rsi14 === null) {
-      state.lastSignal = 'Not enough hourly candles for SMA20/RSI14 yet.';
+    if (!price || sma20 === null || rsi14 === null || candles.length < 60) {
+      state.lastSignal = 'Not enough hourly candles for the 7-algorithm orchestration yet.';
       await saveState();
       return;
     }
-    state.lastSignal = `BTC/CAD ${price.toFixed(1)} · SMA20 ${sma20.toFixed(1)} · RSI14 ${rsi14.toFixed(1)}`;
+    // Pairs algo input: BTC/ETH spread z-score (signal only). ETH fetch
+    // failure degrades that one vote to 0, never blocks the tick.
+    let pairZ: number | null = null;
+    try {
+      const ethCandles = await fetchCandles('XETHZCAD');
+      pairZ = pairSpreadZScore(closes, ethCandles.map((c) => c.close));
+    } catch { pairZ = null; }
+    const orch = orchestrateSevenAlgos({ candles, pairSpreadZ: pairZ });
+    state.lastOrchestration = orch;
+    state.lastSignal =
+      `BTC/CAD ${price.toFixed(1)} · SMA20 ${sma20.toFixed(1)} · RSI14 ${rsi14.toFixed(1)} · ` +
+      `${orch.regime} net ${orch.netScore >= 0 ? '+' : ''}${orch.netScore.toFixed(2)} -> ${orch.decision}`;
+    logLine(`7-algo decision: ${orch.reason}`);
 
     const placeLimit = async (side: 'buy' | 'sell', purpose: BotOrderPurpose, volume: number, limitPrice: number): Promise<void> => {
       const vol = Math.floor(volume * 1e8) / 1e8;
@@ -341,7 +375,8 @@ async function botTick(): Promise<void> {
     if (state.botBtc >= DUST_BTC) {
       // Buy-low leg open: only its exit.
       const entry = state.botCostCad / state.botBtc;
-      const shouldSell = rsi14 > 65 || price >= entry * 1.02 || price <= entry * 0.985;
+      const shouldSell =
+        orch.netScore <= -NET_EXIT_THRESHOLD || price >= entry * 1.02 || price <= entry * (1 - orch.stopPct);
       if (!shouldSell) { await saveState(); return; }
       const volume = Math.min(state.botBtc, LIVE_BOT_LIMITS.perTradeCad / price);
       await placeLimit('sell', 'sellBotBought', volume, price * 1.001);
@@ -352,7 +387,8 @@ async function botTick(): Promise<void> {
     if (state.soldBtc >= DUST_BTC) {
       // Sell-high leg open: only its buy-back.
       const avgSell = state.soldGrossCad / state.soldBtc;
-      const shouldBuyBack = rsi14 < 35 || price <= avgSell * 0.98 || price >= avgSell * 1.015;
+      const shouldBuyBack =
+        orch.netScore >= NET_EXIT_THRESHOLD || price <= avgSell * 0.98 || price >= avgSell * (1 + orch.stopPct);
       if (!shouldBuyBack) { await saveState(); return; }
       const balances = await client.getBalances();
       const cad = Number(balances.ZCAD ?? balances.CAD ?? 0);
@@ -368,7 +404,7 @@ async function botTick(): Promise<void> {
       return;
     }
 
-    if (rsi14 > 65) {
+    if (orch.decision === 'SELL' && rsi14 > 30) {
       // Sell-high entry: allocate a slice of AVAILABLE BTC (total minus
       // open-order holds, incl. Travis's 76,544 order, minus bot-bought).
       const room = LIVE_BOT_LIMITS.bankrollCad - exposureCad();
@@ -416,7 +452,7 @@ async function botTick(): Promise<void> {
       return;
     }
 
-    const shouldBuy = rsi14 < 35 && price > sma20;
+    const shouldBuy = orch.decision === 'BUY' && rsi14 < 70;
     if (!shouldBuy) { await saveState(); return; }
     const bankrollRoom = LIVE_BOT_LIMITS.bankrollCad - exposureCad();
     if (bankrollRoom < 5) {
@@ -450,9 +486,14 @@ function statusPayload() {
     killed: state.killed,
     limits: LIVE_BOT_LIMITS,
     strategy:
-      'Both ways, hourly BTC/CAD, one rotation leg at a time. BUY-LOW: buy up to $10 when RSI(14) < 35 and price above SMA(20); sell that bot-bought BTC when RSI(14) > 65, or +2% above bot entry, or -1.5% below it. ' +
-      'SELL-HIGH: sell up to $10 of allocated available BTC when RSI(14) > 65; buy it back when RSI(14) < 35, or -2% below avg sell price, or +1.5% above it (stop). ' +
-      'Exposure = buy-low net spent + allocated slice value + sold-leg basis, capped at $30. Limit (post-only) orders only. No profit promise; strategy unproven live.',
+      'All 7 algorithms orchestrated, both ways, hourly BTC/CAD, one rotation leg at a time. ' +
+      'Trend, Mean Reversion, Momentum and Volatility Breakout vote directionally; Stat Arb/Pairs (BTC/ETH spread) and Grid vote signal-only and never place their own orders; VWAP/TWAP only sets the ATR stop size. ' +
+      'Regime (TREND/MEAN_REVERT/HIGH_VOL_BREAKOUT/LOW_VOL_RANGE) weights the votes into one net score; inside +/-0.25 is NO TRADE. ' +
+      'Net >= +0.25 buys up to $10 (RSI<70 guard); net <= -0.25 sells up to $10 of allocated available BTC (RSI>30 guard). Exits: opposite net flip, +2%/-2% target, or ATR stop clamped 1%-2.5%. ' +
+      'Exposure capped at $30. Limit (post-only) orders only. No profit promise; strategy unproven live.',
+    orchestration: state.lastOrchestration,
+    regimeWeights: regimeWeightsTable(),
+    netThreshold: 0.25,
     botBtc: state.botBtc,
     botCostCad: state.botCostCad,
     netSpentCad: state.netSpentCad,
@@ -507,6 +548,7 @@ export function registerLiveBotRoutes(app: express.Express): void {
     const body = (req.body ?? {}) as {
       liveEnabledByOwner?: unknown;
       confirmBothWays?: unknown;
+      confirmSevenAlgo?: unknown;
       confirmLimits?: { bankrollCad?: unknown; perTradeCad?: unknown; maxTradesPerDay?: unknown; dailyLossStopCad?: unknown };
     };
     if (body.liveEnabledByOwner !== true) {
@@ -516,10 +558,10 @@ export function registerLiveBotRoutes(app: express.Express): void {
       });
       return;
     }
-    if (body.confirmBothWays !== true) {
+    if (body.confirmBothWays !== true || body.confirmSevenAlgo !== true) {
       res.status(400).json({
         ok: false,
-        error: 'Confirm payload must restate the both-ways strategy: buy-low and sell-high/buy-back, same $30/$10/10/$3 limits, 76,544 order never touched.',
+        error: 'Confirm payload must restate: all 7 algorithms orchestrated into one net decision, both ways (buy-low and sell-high/buy-back), same $30/$10/10/$3 limits, 76,544 order never touched.',
       });
       return;
     }
@@ -544,7 +586,7 @@ export function registerLiveBotRoutes(app: express.Express): void {
     }
     state.enabled = true;
     state.killed = false;
-    logLine('Live bot ENABLED by owner, BOTH WAYS (buy-low + sell-high/buy-back), limits $30 cap / $10 per trade / 10 per day / $3 daily stop.');
+    logLine('Live bot ENABLED by owner, ALL 7 ALGORITHMS ORCHESTRATED, BOTH WAYS, limits $30 cap / $10 per trade / 10 per day / $3 daily stop.');
     await saveState();
     res.setHeader('Cache-Control', 'no-store');
     res.json(statusPayload());
