@@ -66,9 +66,11 @@ import {
   KrakenClient,
   advanceCashOut,
   confirmWalletSend,
+  getAgwCashOutGate,
   getBuyOptions,
   getTicker,
   normalizeBanxaSubdomain,
+  isWrappedCashOutAsset,
   normalizeMercuryoWidgetId,
   quoteCashOut,
   quoteKrakenBuy,
@@ -3977,7 +3979,15 @@ async function startServer() {
   function parseCashOutAssetOrAgw(raw: unknown): CashOutAsset | 'AGW' | null {
     const sym = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
     if (sym === 'AGW') return 'AGW';
-    if (sym === 'BTC' || sym === 'ETH' || sym === 'SOL' || sym === 'DOT' || sym === 'ATOM') {
+    if (
+      sym === 'BTC' ||
+      sym === 'ETH' ||
+      sym === 'SOL' ||
+      sym === 'DOT' ||
+      sym === 'ATOM' ||
+      sym === 'AGBTC' ||
+      sym === 'AGETH'
+    ) {
       return sym;
     }
     return null;
@@ -4010,6 +4020,7 @@ async function startServer() {
       !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
       !asset ||
       asset === 'AGW' ||
+      (isWrappedCashOutAsset(asset) && !getAgwCashOutGate().unlocked[asset]) ||
       !withdrawMethod ||
       !Number.isFinite(amount) ||
       amount <= 0 ||
@@ -4092,7 +4103,20 @@ async function startServer() {
       withdrawKeyConfigured: Boolean(process.env.KRAKEN_WITHDRAW_KEY_NAME?.trim()),
       banxaConfigured: Boolean(onRamp.banxaSubdomain),
       mercuryoConfigured: Boolean(onRamp.mercuryoWidgetId),
-      supportedAssets: Object.keys(CASHOUT_ASSETS_SERVER),
+      supportedAssets: [...Object.keys(CASHOUT_ASSETS_SERVER), 'AGBTC', 'AGETH'],
+      agwCashOut: (() => {
+        const gate = getAgwCashOutGate();
+        return {
+          locked: !gate.unlocked.AGBTC || !gate.unlocked.AGETH,
+          reservesLive: gate.reservesLive,
+          addressesConfigured: {
+            AGBTC: gate.contractAddresses.AGBTC !== null,
+            AGETH: gate.contractAddresses.AGETH !== null,
+          },
+          lockedLabel: gate.lockedLabel,
+          envNames: [...gate.envNames],
+        };
+      })(),
     });
   });
 
@@ -4448,7 +4472,7 @@ async function startServer() {
     try {
       const asset = parseCashOutAssetOrAgw(req.query.asset);
       if (!asset) {
-        res.status(400).json({ ok: false, error: 'Select a valid coin (BTC, ETH, SOL, DOT, ATOM).' });
+        res.status(400).json({ ok: false, error: 'Select a valid coin (BTC, ETH, SOL, DOT, ATOM, AGBTC, AGETH).' });
         return;
       }
 
@@ -4492,7 +4516,7 @@ async function startServer() {
     try {
       const asset = parseCashOutAssetOrAgw(req.query.asset);
       if (!asset) {
-        res.status(400).json({ ok: false, error: 'Select BTC, ETH, SOL, DOT, or ATOM.' });
+        res.status(400).json({ ok: false, error: 'Select BTC, ETH, SOL, DOT, ATOM, AGBTC, or AGETH.' });
         return;
       }
       const rawAddr = typeof req.query.walletAddress === 'string' ? req.query.walletAddress.trim() : '';
@@ -4552,21 +4576,29 @@ async function startServer() {
         riskPolicy?: Partial<RiskPolicy>;
       };
 
+      const asset = parseCashOutAssetOrAgw(body.asset);
+      if (!asset) {
+        res.status(400).json({ ok: false, error: 'Select BTC, ETH, SOL, DOT, ATOM, AGBTC, or AGETH.' });
+        return;
+      }
+      if (asset === 'AGW') {
+        await quoteCashOut({ asset: 'AGW', amount: 1, withdrawMethod: 'interac' });
+      }
+      if (isWrappedCashOutAsset(asset) && !getAgwCashOutGate().unlocked[asset]) {
+        res.status(403).json({
+          ok: false,
+          code: 'AGW_CASHOUT_LOCKED',
+          error: `${asset} cash-out is locked: Testnet only — no real reserves yet, cash-out locked. It unlocks only after mainnet deployment with real reserves, when the owner sets AGW_MAINNET_RESERVES_LIVE=true and the mainnet contract address in Render.`,
+        });
+        return;
+      }
+
       if (body.liveEnabledByOwner !== true) {
         res.status(403).json({
           ok: false,
           error: 'Live cash-out gate is closed. Enable the Owner Live-Trading Switch first.',
         });
         return;
-      }
-
-      const asset = parseCashOutAssetOrAgw(body.asset);
-      if (!asset) {
-        res.status(400).json({ ok: false, error: 'Select BTC, ETH, SOL, DOT, or ATOM.' });
-        return;
-      }
-      if (asset === 'AGW') {
-        await quoteCashOut({ asset: 'AGW', amount: 1, withdrawMethod: 'interac' });
       }
 
       const amount = Number(body.amount);
@@ -4674,7 +4706,11 @@ async function startServer() {
         complianceFlags: complianceVerdict.complianceFlags,
       });
     } catch (err) {
-      res.status(400).json({
+      const status =
+        err && typeof err === 'object' && 'statusCode' in err && typeof (err as { statusCode?: unknown }).statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 400;
+      res.status(status).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to start live Kraken cash-out.',
       });
@@ -4740,7 +4776,11 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ok: true, job: updated });
     } catch (err) {
-      res.status(400).json({
+      const status =
+        err && typeof err === 'object' && 'statusCode' in err && typeof (err as { statusCode?: unknown }).statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 400;
+      res.status(status).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to advance Kraken cash-out job.',
       });

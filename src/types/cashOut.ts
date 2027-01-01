@@ -1,4 +1,9 @@
-export type CashOutAsset = 'BTC' | 'ETH' | 'SOL' | 'DOT' | 'ATOM';
+export type KrakenCashOutAsset = 'BTC' | 'ETH' | 'SOL' | 'DOT' | 'ATOM';
+// AGBTC/AGETH are bound 1:1 to BTC/ETH. Sepolia testnet only, no real
+// reserves yet: quotes display the bound price, execution is locked
+// server-side until mainnet reserves are live.
+export type WrappedCashOutAsset = 'AGBTC' | 'AGETH';
+export type CashOutAsset = KrakenCashOutAsset | WrappedCashOutAsset;
 
 export type WithdrawMethod = 'interac' | 'eft';
 
@@ -26,6 +31,9 @@ export type CashOutQuote = {
   feesAreEstimates: boolean;
   quotedAt: number;
   route: string;
+  feedBinding?: string;
+  locked?: boolean;
+  lockedReason?: string;
 };
 
 export type KrakenBuyQuote = {
@@ -89,6 +97,13 @@ export type CashOutServiceStatus = {
   banxaConfigured: boolean;
   mercuryoConfigured: boolean;
   supportedAssets: CashOutAsset[];
+  agwCashOut?: {
+    locked: boolean;
+    reservesLive: boolean;
+    addressesConfigured: Record<WrappedCashOutAsset, boolean>;
+    lockedLabel: string;
+    envNames: string[];
+  };
 };
 
 export const CASHOUT_ASSETS: ReadonlyArray<{
@@ -96,12 +111,27 @@ export const CASHOUT_ASSETS: ReadonlyArray<{
   name: string;
   routeSummary: string;
   orderMin: number;
+  locked?: boolean;
 }> = [
   { symbol: 'BTC', name: 'Bitcoin', routeSummary: 'BTC -> CAD (XXBTZCAD)', orderMin: 0.00006 },
   { symbol: 'ETH', name: 'Ethereum', routeSummary: 'ETH -> CAD (XETHZCAD)', orderMin: 0.002 },
   { symbol: 'SOL', name: 'Solana', routeSummary: 'SOL -> CAD (SOLCAD)', orderMin: 0.05 },
   { symbol: 'DOT', name: 'Polkadot', routeSummary: 'DOT -> USD -> CAD', orderMin: 3.9 },
   { symbol: 'ATOM', name: 'Cosmos', routeSummary: 'ATOM -> USD -> CAD', orderMin: 3.5 },
+  {
+    symbol: 'AGBTC',
+    name: 'Alpha Bitcoin',
+    routeSummary: 'AGBTC = BTC 1:1 -> CAD · Testnet only — cash-out locked',
+    orderMin: 0.00006,
+    locked: true,
+  },
+  {
+    symbol: 'AGETH',
+    name: 'Alpha Ethereum',
+    routeSummary: 'AGETH = ETH 1:1 -> CAD · Testnet only — cash-out locked',
+    orderMin: 0.002,
+    locked: true,
+  },
 ];
 
 export const WITHDRAW_TERMS_META: Record<

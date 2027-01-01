@@ -8,7 +8,9 @@
 //   purchased coins straight to the user's Alpha Genesis Wallet address.
 // - Paper & Stocks Mode: Works anytime using live CoinGecko/Yahoo quotes and
 //   the app's demo ledger.
-// - AGW CANNOT be cashed out or bought yet (explicitly refused everywhere).
+// - AGW (basket) CANNOT be cashed out or bought yet (explicitly refused).
+// - AGBTC/AGETH tiles show the 1:1 BTC/ETH bound quote with a locked
+//   testnet badge; execution is refused server-side until mainnet reserves.
 // ============================================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -139,7 +141,7 @@ const FALLBACK_STOCK_CATALOG: Array<{ symbol: string; name: string; lastKnownPri
 ];
 
 const COINS: CoinSymbol[] = ['BTC', 'ETH', 'SOL', 'DOT', 'ATOM', 'USDC', 'AGW'];
-const KRAKEN_COINS: Array<CashOutAsset | 'AGW'> = ['BTC', 'ETH', 'SOL', 'DOT', 'ATOM', 'AGW'];
+const KRAKEN_COINS: Array<CashOutAsset | 'AGW'> = ['BTC', 'ETH', 'SOL', 'DOT', 'ATOM', 'AGBTC', 'AGETH', 'AGW'];
 
 type ActiveTab = 'kraken_cad' | 'buy_crypto' | 'convert' | 'invest' | 'cashout';
 
@@ -148,6 +150,7 @@ function getDerivedAddressForAsset(
   asset: CashOutAsset | 'AGW'
 ): string {
   if (!walletAddresses || asset === 'AGW') return '';
+  if (asset === 'AGBTC' || asset === 'AGETH') return walletAddresses.ethereum.address;
   switch (asset) {
     case 'BTC':
       return walletAddresses.bitcoin.address;
@@ -200,6 +203,14 @@ function buildInstructionFromJob(job: CashOutJob): WalletSendInstruction | null 
         toAddress: job.depositAddress,
         amount: `${amountStr} ATOM`,
         plainWords: `Send ${amountStr} ATOM from your Alpha Genesis Wallet to Kraken's deposit address.`,
+      };
+    case 'AGBTC':
+    case 'AGETH':
+      return {
+        signingFunction: 'sendWrappedToken',
+        toAddress: job.depositAddress,
+        amount: `${amountStr} ${job.asset}`,
+        plainWords: `Return ${amountStr} ${job.asset} to the mainnet contract for 1:1 redemption; the reserve then sells on Kraken.`,
       };
   }
 }
@@ -399,12 +410,12 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
     setLoadingBuyState(true);
     setBuyQuoteError(null);
     try {
-      if (buyAsset === 'AGW') {
+      if (buyAsset === 'AGW' || buyAsset === 'AGBTC' || buyAsset === 'AGETH') {
         const optData = await fetchJson<{
           configured?: boolean;
           options?: BuyOption[];
           message?: string;
-        }>('/api/cashout/buy-options?asset=AGW&walletAddress=').catch(() => ({
+        }>(`/api/cashout/buy-options?asset=${buyAsset}&walletAddress=`).catch(() => ({
           message: undefined,
         }));
         setBuyQuote(null);
@@ -413,7 +424,9 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
           options: [],
           message:
             optData.message ||
-            'AGW is not buyable yet: it goes on sale only after it is deployed on mainnet with real BTC/ETH locked in the vault and a trading pool exists.',
+            (buyAsset === 'AGW'
+              ? 'AGW is not buyable yet: it goes on sale only after it is deployed on mainnet with real BTC/ETH locked in the vault and a trading pool exists.'
+              : `${buyAsset} is not buyable yet: Testnet only — no real reserves yet, cash-out locked.`),
         });
         return;
       }
@@ -529,6 +542,13 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
 
   const handleStartLiveCashOut = async () => {
     setNotice(null);
+    if (krakenAsset === 'AGBTC' || krakenAsset === 'AGETH') {
+      setNotice({
+        ok: false,
+        text: `${krakenAsset} cash-out is locked: Testnet only — no real reserves yet, cash-out locked. The quote shows the 1:1 bound price only.`,
+      });
+      return;
+    }
     if (!alphaUser) {
       setNotice({
         ok: false,
@@ -956,7 +976,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
               </div>
               <p className="leading-relaxed opacity-90">
                 Real CAD cash-out sends crypto from your Alpha Genesis Wallet to Kraken, sells for CAD, and withdraws via{' '}
-                <strong>Interac e-Transfer</strong> or <strong>EFT</strong> to your linked bank. Quotes refresh live from Kraken and expire after 60 seconds. AGW is blocked until mainnet reserves exist.
+                <strong>Interac e-Transfer</strong> or <strong>EFT</strong> to your linked bank. Quotes refresh live from Kraken and expire after 60 seconds. AGW is blocked until mainnet reserves exist. AGBTC/AGETH show 1:1 BTC/ETH quotes, locked testnet only.
               </p>
             </div>
           </div>
@@ -1103,7 +1123,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                       }}
                       className={`rounded-lg border p-2.5 text-left transition-colors ${
                         selected
-                          ? sym === 'AGW'
+                          ? sym === 'AGW' || sym === 'AGBTC' || sym === 'AGETH'
                             ? 'border-amber-500 bg-amber-500/15'
                             : 'border-sky-500 bg-sky-500/15'
                           : 'border-slate-200/80 bg-white/60 hover:bg-slate-100/70 dark:border-slate-800 dark:bg-slate-900/50 dark:hover:bg-slate-800/70'
@@ -1117,7 +1137,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                           </span>
                         </div>
                         <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                          {sym === 'AGW' ? 'Blocked' : `Min ${meta?.orderMin}`}
+                          {sym === 'AGW' ? 'Blocked' : meta?.locked ? 'Locked · Testnet' : `Min ${meta?.orderMin}`}
                         </span>
                       </div>
                       <div className="mt-1 text-[11px] text-slate-600 dark:text-slate-300 truncate">
@@ -1127,6 +1147,23 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                   );
                 })}
               </div>
+
+              {(krakenAsset === 'AGBTC' || krakenAsset === 'AGETH') && (
+                <div className="rounded-xl border border-amber-500/45 bg-amber-500/12 p-4 text-xs text-amber-950 dark:text-amber-200 space-y-1.5">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>
+                      {krakenAsset} cash-out locked — Testnet only, no real reserves yet
+                    </span>
+                  </div>
+                  <p className="leading-relaxed">
+                    {krakenAsset} is bound 1:1 to {krakenAsset === 'AGBTC' ? 'BTC' : 'ETH'}: the quote below is the live{' '}
+                    {krakenAsset === 'AGBTC' ? 'BTC' : 'ETH'}/CAD price, never basket NAV. Execution stays locked
+                    server-side until mainnet deployment with real reserves, when the owner sets
+                    AGW_MAINNET_RESERVES_LIVE and the mainnet contract address in Render.
+                  </p>
+                </div>
+              )}
 
               {krakenAsset === 'AGW' ? (
                 <div className="rounded-xl border border-amber-500/45 bg-amber-500/12 p-4 text-xs text-amber-950 dark:text-amber-200 space-y-1.5">
@@ -1221,7 +1258,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                       </div>
 
                       <div className="flex justify-between">
-                        <span className="text-slate-500 dark:text-slate-400">Kraken Bid Price</span>
+                        <span className="text-slate-500 dark:text-slate-400">{liveQuote.feedBinding ? `1:1 Bound Price (${liveQuote.feedBinding})` : 'Kraken Bid Price'}</span>
                         <span className="font-mono text-slate-900 dark:text-slate-100">
                           ${liveQuote.priceCad.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD / {liveQuote.asset}
                         </span>
@@ -1365,15 +1402,16 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                   {!confirmPanelOpen ? (
                     <button
                       type="button"
-                      disabled={!liveQuote || isQuoteExpired || quoteLoading || !cashOutCompliance.approved}
+                      disabled={!liveQuote || liveQuote.locked || isQuoteExpired || quoteLoading || !cashOutCompliance.approved}
                       onClick={() => {
                         setStepUp2faConfirmed(false);
                         setConfirmPanelOpen(true);
                       }}
                       className="w-full rounded-lg bg-sky-600 px-4 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors min-h-[44px]"
                     >
-                      Review Live CAD Cash-Out ({krakenAmountInput || '0'} {krakenAsset} → $
-                      {liveQuote ? liveQuote.netCad.toFixed(2) : '0.00'} CAD)
+                      {liveQuote?.locked
+                        ? `${krakenAsset} Cash-Out Locked — Testnet Only, No Real Reserves Yet`
+                        : `Review Live CAD Cash-Out (${krakenAmountInput || '0'} ${krakenAsset} → $${liveQuote ? liveQuote.netCad.toFixed(2) : '0.00'} CAD)`}
                     </button>
                   ) : (
                     <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-4 space-y-3 text-xs">
@@ -1696,7 +1734,7 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                           </span>
                         </div>
                         <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                          {sym === 'AGW' ? 'Blocked' : 'CAD Buy'}
+                          {sym === 'AGW' ? 'Blocked' : sym === 'AGBTC' || sym === 'AGETH' ? 'Locked · Testnet' : 'CAD Buy'}
                         </span>
                       </div>
                     </button>
@@ -1704,15 +1742,15 @@ export const CashOutInvestScreen: React.FC<CashOutInvestProps> = ({
                 })}
               </div>
 
-              {buyAsset === 'AGW' ? (
+              {buyAsset === 'AGW' || buyAsset === 'AGBTC' || buyAsset === 'AGETH' ? (
                 <div className="rounded-xl border border-amber-500/45 bg-amber-500/12 p-4 text-xs text-amber-950 dark:text-amber-200 space-y-1.5">
                   <div className="flex items-center gap-2 font-semibold text-sm">
                     <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>AGW is not buyable yet</span>
+                    <span>{buyAsset} is not buyable yet</span>
                   </div>
                   <p className="leading-relaxed">
                     {buyOptionsState?.message ||
-                      'AGW goes on sale only after it is deployed on mainnet with real BTC/ETH locked in the vault and a trading pool exists.'}
+                      `${buyAsset} goes on sale only after mainnet deployment with real reserves. Testnet only — no real reserves yet.`}
                   </p>
                 </div>
               ) : (

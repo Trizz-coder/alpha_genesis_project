@@ -13,9 +13,13 @@
 //   crypto straight to the buyer's Alpha Genesis wallet address. The app
 //   never sells crypto itself — selling crypto to the public needs
 //   money-services licensing the app does not have; the partner carries it.
-// - AGW cannot be cashed out or bought yet: it has no market until it is
-//   deployed on mainnet with real reserves and a trading pool. The converter
-//   refuses AGW and says why, exactly like the Cash Out & Invest screen.
+// - AGW (basket) cannot be cashed out or bought yet: it has no market until
+//   it is deployed on mainnet with real reserves and a trading pool.
+// - AGBTC/AGETH are bound 1:1 to BTC/ETH (server/agwFeedBinding.ts): quotes
+//   resolve strictly to the underlying Kraken feed, never basket NAV. They
+//   are Sepolia testnet only with no real reserves today, so execution is
+//   hard-gated server-side until AGW_MAINNET_RESERVES_LIVE=true and the
+//   mainnet contract address env vars are set in Render by the owner.
 //
 // ARCHITECTURE — WHERE EACH PART RUNS:
 // - Quotes (public Kraken prices) run anywhere, including the phone.
@@ -57,15 +61,29 @@
 // DEPENDENCIES: none. Node built-ins only (fetch, node:crypto).
 
 import { createHash, createHmac } from 'node:crypto';
+import {
+  AGW_CASHOUT_LOCKED_LABEL,
+  WRAPPED_BINDINGS,
+  assertAgwCashOutUnlocked,
+  getAgwCashOutGate,
+  isWrappedCashOutAsset,
+  resolveWrappedPriceCad,
+  wrappedAmountToBaseUnits,
+  type WrappedCashOutAsset,
+} from './agwFeedBinding.ts';
+
+export { AGW_CASHOUT_LOCKED_LABEL, getAgwCashOutGate, isWrappedCashOutAsset };
+export type { WrappedCashOutAsset };
 
 // ---------------------------------------------------------------------------
 // Config and asset map
 // ---------------------------------------------------------------------------
 
-export type CashOutAsset = 'BTC' | 'ETH' | 'SOL' | 'DOT' | 'ATOM';
+export type KrakenCashOutAsset = 'BTC' | 'ETH' | 'SOL' | 'DOT' | 'ATOM';
+export type CashOutAsset = KrakenCashOutAsset | WrappedCashOutAsset;
 
 export type AssetInfo = {
-  symbol: CashOutAsset;
+  symbol: KrakenCashOutAsset;
   name: string;
   krakenAsset: string; // asset code for Kraken private calls
   depositMethod: string; // preferred Kraken deposit method name
@@ -75,7 +93,7 @@ export type AssetInfo = {
   decimals: number; // base-unit decimals for wallet sends
 };
 
-export const ASSETS: Record<CashOutAsset, AssetInfo> = {
+export const ASSETS: Record<KrakenCashOutAsset, AssetInfo> = {
   BTC: { symbol: 'BTC', name: 'Bitcoin', krakenAsset: 'XBT', depositMethod: 'Bitcoin', cadPair: 'XXBTZCAD', orderMin: 0.00006, decimals: 8 },
   ETH: { symbol: 'ETH', name: 'Ethereum', krakenAsset: 'ETH', depositMethod: 'Ethereum', cadPair: 'XETHZCAD', orderMin: 0.002, decimals: 18 },
   SOL: { symbol: 'SOL', name: 'Solana', krakenAsset: 'SOL', depositMethod: 'Solana', cadPair: 'SOLCAD', orderMin: 0.05, decimals: 9 },
@@ -208,6 +226,10 @@ export type CashOutQuote = {
   feesAreEstimates: boolean;
   quotedAt: number; // ms epoch; quotes expire after 60s
   route: string; // plain-words route, e.g. "BTC -> CAD on Kraken"
+  // Wrapped (AGBTC/AGETH) quotes only: 1:1 feed binding + gate state.
+  feedBinding?: string; // e.g. "AGBTC = BTC 1:1 (XXBTZCAD bid)"
+  locked?: boolean; // true while mainnet reserves gate is off
+  lockedReason?: string;
 };
 
 /**
@@ -224,6 +246,9 @@ export async function quoteCashOut(args: {
 }): Promise<CashOutQuote> {
   if (args.asset === 'AGW') {
     throw new Error('AGW cannot be cashed out yet: it has no real market until it is deployed on mainnet with real reserves and a trading pool.');
+  }
+  if (isWrappedCashOutAsset(args.asset)) {
+    return quoteWrappedCashOut({ ...args, asset: args.asset });
   }
   const info = ASSETS[args.asset];
   if (!info) throw new Error(`Unsupported asset for cash-out: ${String(args.asset)}.`);
@@ -297,14 +322,83 @@ export async function quoteCashOut(args: {
   };
 }
 
+/**
+ * Quotes an AGBTC/AGETH cash-out at the 1:1 bound underlying price (Kraken
+ * BTC/CAD or ETH/CAD bid — the same feed the underlying cash-out uses).
+ * Display-only while the reserves gate is off: the quote carries the honest
+ * locked label and startCashOut refuses execution server-side.
+ */
+async function quoteWrappedCashOut(args: {
+  asset: WrappedCashOutAsset;
+  amount: number;
+  withdrawMethod: WithdrawMethod;
+  realFees?: { takerFee: number; fxFee: number };
+}): Promise<CashOutQuote> {
+  const binding = WRAPPED_BINDINGS[args.asset];
+  if (!Number.isFinite(args.amount) || !(args.amount > 0)) throw new Error('Enter an amount greater than zero.');
+  // Precision: reject amounts finer than the token's decimals (8 / 18).
+  wrappedAmountToBaseUnits(args.asset, formatPlainDecimal(args.amount, binding.decimals));
+  if (args.amount < binding.orderMin) {
+    throw new Error(
+      `Kraken's minimum sale for ${binding.underlying} is ${binding.orderMin} ${binding.underlying}; ${args.asset} is bound 1:1, so the same minimum applies.`
+    );
+  }
+  const pair = await getPairInfo(binding.krakenPair);
+  if (pair.status !== 'online') throw new Error(`Kraken has paused trading on ${binding.krakenPair}. Try again later.`);
+  const ticker = await getTicker(binding.krakenPair);
+  const priceCad = resolveWrappedPriceCad(args.asset, { [binding.underlying]: ticker.bid });
+  const takerFee = args.realFees?.takerFee ?? ESTIMATED_TAKER_FEE;
+  const grossCad = args.amount * priceCad;
+  const tradeFeeCad = grossCad * takerFee;
+  const afterTradeFees = grossCad - tradeFeeCad;
+  const terms = WITHDRAW_TERMS[args.withdrawMethod];
+  const withdrawFeeCad = terms.feeCad(afterTradeFees);
+  const netCad = afterTradeFees - withdrawFeeCad;
+  if (netCad < terms.minCad) {
+    throw new Error(
+      `After fees this cash-out lands at $${round2(netCad)} CAD, below the ${terms.label} minimum of $${terms.minCad}. Cash out a larger amount, or use the other withdrawal method.`
+    );
+  }
+  if (terms.maxCad && netCad > terms.maxCad) {
+    throw new Error(
+      `${terms.label} withdrawals cap at $${terms.maxCad} each. Split this cash-out into two, or use EFT for the full amount.`
+    );
+  }
+  const gate = getAgwCashOutGate();
+  const locked = !gate.unlocked[args.asset];
+  return {
+    asset: args.asset,
+    amount: args.amount,
+    priceCad: round2(priceCad),
+    grossCad: round2(grossCad),
+    tradeFeeCad: round2(tradeFeeCad),
+    fxFeeCad: 0,
+    withdrawFeeCad: round2(withdrawFeeCad),
+    netCad: round2(netCad),
+    withdrawMethod: args.withdrawMethod,
+    eta: terms.eta,
+    feesAreEstimates: !args.realFees,
+    quotedAt: Date.now(),
+    route: locked
+      ? `${args.asset} -> ${binding.underlying} (1:1) -> CAD on Kraken · ${AGW_CASHOUT_LOCKED_LABEL}`
+      : `${args.asset} -> ${binding.underlying} (1:1) -> CAD on Kraken`,
+    feedBinding: `${args.asset} = ${binding.underlying} 1:1 (${binding.krakenPair} bid)`,
+    locked,
+    ...(locked ? { lockedReason: AGW_CASHOUT_LOCKED_LABEL } : {}),
+  };
+}
+
 /** Quotes buying crypto with CAD on Kraken (the owner's own funding route). */
 export async function quoteKrakenBuy(args: {
   asset: CashOutAsset | 'AGW';
   cadAmount: number;
   realFees?: { takerFee: number; fxFee: number };
-}): Promise<{ asset: CashOutAsset; cadAmount: number; priceCad: number; feeCad: number; cryptoReceived: number; feesAreEstimates: boolean; quotedAt: number }> {
+}): Promise<{ asset: KrakenCashOutAsset; cadAmount: number; priceCad: number; feeCad: number; cryptoReceived: number; feesAreEstimates: boolean; quotedAt: number }> {
   if (args.asset === 'AGW') {
     throw new Error('AGW is not buyable yet: it goes on sale only after it is deployed on mainnet with real BTC/ETH locked in the vault and a trading pool exists.');
+  }
+  if (isWrappedCashOutAsset(args.asset)) {
+    throw new Error(`${args.asset} is not buyable yet: ${AGW_CASHOUT_LOCKED_LABEL}.`);
   }
   const info = ASSETS[args.asset];
   if (!info) throw new Error(`Unsupported asset for buy quote: ${String(args.asset)}.`);
@@ -417,7 +511,7 @@ export class KrakenClient {
   }
 
   /** A fresh Kraken deposit address for the asset. */
-  async getDepositAddress(asset: CashOutAsset): Promise<{ address: string; method: string }> {
+  async getDepositAddress(asset: KrakenCashOutAsset): Promise<{ address: string; method: string }> {
     const info = ASSETS[asset];
     const methods = await this.privateCall<Array<{ method: string; limit?: string | boolean; fee?: string }>>(
       '/0/private/DepositMethods',
@@ -435,7 +529,7 @@ export class KrakenClient {
   }
 
   /** Recent deposits for the asset, newest first. */
-  async getDepositStatus(asset: CashOutAsset, method: string): Promise<Array<{ txid?: string; amount: string; status: string; confirmations?: number }>> {
+  async getDepositStatus(asset: KrakenCashOutAsset, method: string): Promise<Array<{ txid?: string; amount: string; status: string; confirmations?: number }>> {
     const info = ASSETS[asset];
     return this.privateCall('/0/private/DepositStatus', { asset: info.krakenAsset, method });
   }
@@ -566,9 +660,19 @@ export async function startCashOut(
   client: KrakenClient,
   args: { asset: CashOutAsset; amount: number; withdrawMethod: WithdrawMethod; apiWithdrawal?: boolean; withdrawKeyName?: string }
 ): Promise<CashOutJob> {
+  // Wrapped execution gate: refuses 403 while mainnet reserves are not live.
+  // Checked here (server-side) on every start, so no client can bypass it.
+  const wrappedContract = isWrappedCashOutAsset(args.asset)
+    ? assertAgwCashOutUnlocked(args.asset)
+    : null;
   const fees = await client.getTradeFees();
   const quote = await quoteCashOut({ asset: args.asset, amount: args.amount, withdrawMethod: args.withdrawMethod, realFees: fees });
-  const { address, method } = await client.getDepositAddress(args.asset);
+  const { address, method } = wrappedContract
+    ? {
+        address: wrappedContract,
+        method: `${args.asset} mainnet contract (return for 1:1 redemption)`,
+      }
+    : await client.getDepositAddress(args.asset as KrakenCashOutAsset);
   const job: CashOutJob = {
     id: `cashout-${Date.now()}`,
     asset: args.asset,
@@ -585,7 +689,13 @@ export async function startCashOut(
     updatedAt: Date.now(),
   };
   receipt(job, 'quoted', `Quote: ${args.amount} ${args.asset} -> $${quote.netCad} CAD net (${quote.route}, ${WITHDRAW_TERMS[args.withdrawMethod].label}, ${quote.eta}).`, { amountCad: quote.netCad });
-  receipt(job, 'deposit_address', `Kraken ${method} deposit address ready: ${address}`);
+  receipt(
+    job,
+    'deposit_address',
+    wrappedContract
+      ? `${method} ready: ${address}. Send ${args.amount} ${args.asset} there; the 1:1 ${WRAPPED_BINDINGS[args.asset as WrappedCashOutAsset].underlying} reserve is then sold on Kraken.`
+      : `Kraken ${method} deposit address ready: ${address}`
+  );
   return job;
 }
 
@@ -601,7 +711,10 @@ export function walletSendInstruction(job: CashOutJob): {
   plainWords: string;
 } {
   if (!job.depositAddress) throw new Error('This cash-out has no deposit address yet. Start it again.');
-  const amountStr = formatPlainDecimal(job.amount, ASSETS[job.asset].decimals);
+  const decimals = isWrappedCashOutAsset(job.asset)
+    ? WRAPPED_BINDINGS[job.asset].decimals
+    : ASSETS[job.asset].decimals;
+  const amountStr = formatPlainDecimal(job.amount, decimals);
   switch (job.asset) {
     case 'BTC':
       return {
@@ -638,6 +751,17 @@ export function walletSendInstruction(job: CashOutJob): {
         amount: `${toBaseUnits(amountStr, 6).toString()} uatom`,
         plainWords: `Send ${amountStr} ATOM from the Alpha Genesis wallet to Kraken. This is a real Cosmos send. Kraken deposits need the memo/address exactly as shown — copy the deposit address, do not type it.`,
       };
+    case 'AGBTC':
+    case 'AGETH': {
+      // Only reachable after the reserves gate unlocked (startCashOut checks).
+      const binding = WRAPPED_BINDINGS[job.asset];
+      return {
+        signingFunction: 'sendWrappedToken',
+        toAddress: job.depositAddress,
+        amount: `${wrappedAmountToBaseUnits(job.asset, amountStr).toString()} base units (${amountStr} ${job.asset})`,
+        plainWords: `Return ${amountStr} ${job.asset} to the mainnet contract for 1:1 redemption. The ${binding.underlying} reserve is then sold on Kraken and CAD withdraws to your bank.`,
+      };
+    }
   }
 }
 
@@ -651,6 +775,8 @@ export function confirmWalletSend(job: CashOutJob, txHash: string): CashOutJob {
 }
 
 const DEPOSIT_ETA: Record<CashOutAsset, string> = {
+  AGBTC: 'Wrapped return is recorded from your confirmed transaction hash; the BTC reserve then sells on Kraken.',
+  AGETH: 'Wrapped return is recorded from your confirmed transaction hash; the ETH reserve then sells on Kraken.',
   BTC: 'Bitcoin deposits credit after network confirmations, about an hour.',
   ETH: 'Ethereum deposits usually credit in a few minutes.',
   SOL: 'Solana deposits usually credit in a few minutes.',
@@ -666,8 +792,20 @@ const DEPOSIT_ETA: Record<CashOutAsset, string> = {
  */
 export async function advanceCashOut(client: KrakenClient, job: CashOutJob): Promise<CashOutJob> {
   try {
+    // Gate re-checked on every advance: a wrapped job can never execute
+    // while mainnet reserves are not live, even if a job payload is forged.
+    if (isWrappedCashOutAsset(job.asset)) assertAgwCashOutUnlocked(job.asset);
+    if (job.step === 'deposit_pending' && isWrappedCashOutAsset(job.asset)) {
+      receipt(
+        job,
+        'wrapped_return_recorded',
+        `Owner-confirmed ${job.asset} return recorded${job.walletTxHash ? ` (tx ${job.walletTxHash})` : ''}. Selling the 1:1 ${WRAPPED_BINDINGS[job.asset].underlying} reserve on Kraken next.`,
+        { txHash: job.walletTxHash }
+      );
+      job.step = 'selling';
+    }
     if (job.step === 'deposit_pending') {
-      const deposits = await client.getDepositStatus(job.asset, job.depositMethod ?? ASSETS[job.asset].depositMethod);
+      const deposits = await client.getDepositStatus(job.asset as KrakenCashOutAsset, job.depositMethod ?? ASSETS[job.asset as KrakenCashOutAsset].depositMethod);
       // Prefer an exact blockchain-txid match; fall back to amount.
       const byTxid = job.walletTxHash
         ? deposits.find((d) => d.txid && d.txid.toLowerCase() === job.walletTxHash!.toLowerCase())
@@ -686,7 +824,9 @@ export async function advanceCashOut(client: KrakenClient, job: CashOutJob): Pro
     }
 
     if (job.step === 'selling') {
-      const info = ASSETS[job.asset];
+      const info = isWrappedCashOutAsset(job.asset)
+        ? ASSETS[WRAPPED_BINDINGS[job.asset].underlying]
+        : ASSETS[job.asset];
       if (!job.sellOrderId) {
         const balances = await client.getBalances();
         const held = Number(balances[info.krakenAsset] ?? balances[`X${info.krakenAsset}`] ?? 0);
@@ -793,8 +933,8 @@ export type BuyOption = {
   note: string;
 };
 
-const BANXA_COINS: Record<CashOutAsset, string> = { BTC: 'BTC', ETH: 'ETH', SOL: 'SOL', DOT: 'DOT', ATOM: 'ATOM' };
-const MERCURYO_COINS: Record<CashOutAsset, string> = { BTC: 'BTC', ETH: 'ETH', SOL: 'SOL', DOT: 'DOT', ATOM: 'ATOM' };
+const BANXA_COINS: Record<KrakenCashOutAsset, string> = { BTC: 'BTC', ETH: 'ETH', SOL: 'SOL', DOT: 'DOT', ATOM: 'ATOM' };
+const MERCURYO_COINS: Record<KrakenCashOutAsset, string> = { BTC: 'BTC', ETH: 'ETH', SOL: 'SOL', DOT: 'DOT', ATOM: 'ATOM' };
 
 /**
  * Normalizes a Banxa merchant subdomain so values like "mybrand",
@@ -823,7 +963,7 @@ export function normalizeMercuryoWidgetId(raw?: string): string | undefined {
 export function buildBanxaBuyUrl(args: {
   subdomain: string;
   walletAddress: string;
-  asset: CashOutAsset;
+  asset: KrakenCashOutAsset;
   cadAmount?: number;
 }): string {
   const safeSubdomain = normalizeBanxaSubdomain(args.subdomain);
@@ -844,7 +984,7 @@ export function buildBanxaBuyUrl(args: {
 export function buildMercuryoBuyUrl(args: {
   widgetId: string;
   walletAddress: string;
-  asset: CashOutAsset;
+  asset: KrakenCashOutAsset;
   cadAmount?: number;
 }): string {
   const safeWidgetId = normalizeMercuryoWidgetId(args.widgetId);
@@ -877,6 +1017,13 @@ export function getBuyOptions(
       configured: false,
       options: [],
       message: 'AGW is not buyable yet: it goes on sale only after it is deployed on mainnet with real BTC/ETH locked in the vault and a trading pool exists.',
+    };
+  }
+  if (isWrappedCashOutAsset(args.asset)) {
+    return {
+      configured: false,
+      options: [],
+      message: `${args.asset} is not buyable yet: ${AGW_CASHOUT_LOCKED_LABEL}.`,
     };
   }
   if (!args.walletAddress) throw new Error('A wallet address is required so the purchased crypto lands in the right wallet.');
