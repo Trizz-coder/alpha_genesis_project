@@ -446,6 +446,13 @@ export function GrowthPanel({
           You pay on Stripe's hosted checkout page — card details never touch Alpha Genesis.
           Cancel anytime in the Stripe customer portal.
         </p>
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          <a className="underline" href="/terms.html">Terms</a>
+          {' · '}
+          <a className="underline" href="/privacy.html">Privacy</a>
+          {' · '}
+          <a className="underline" href="/refunds.html">Refunds</a>
+        </p>
         {isOwner && (
           <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
             <h3 className="text-sm font-bold">Owner: set a user's plan</h3>
