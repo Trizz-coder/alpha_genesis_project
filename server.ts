@@ -66,6 +66,7 @@ import {
   advanceCashOut,
   confirmWalletSend,
   getBuyOptions,
+  getTicker,
   normalizeBanxaSubdomain,
   normalizeMercuryoWidgetId,
   quoteCashOut,
@@ -4142,6 +4143,298 @@ async function startServer() {
         readOnly: true,
         krakenConfigured: true,
         error: err instanceof Error ? err.message : 'Kraken balance check failed.',
+      });
+    }
+  });
+
+
+  // Tiny live Kraken test (owner only, Gate 3 / Owner Live-Trading Switch
+  // must be ON). Travis confirmed Jan 1, 2027: ONE market sell of exactly
+  // 0.00007 BTC -> CAD on Kraken, CAD stays in Kraken. This is a separate
+  // sell-only path: no withdraw call, no cash-out fee, and it never touches
+  // his open 0.00067 BTC limit sell at 76,544 CAD. Protections: owner gate
+  // (isZoneOwnerRequest, operators excluded), liveEnabledByOwner required,
+  // volume hard-capped to exactly 0.00007, one-time confirm token from the
+  // prepare step (double-tap cannot place two sells), and a persistent
+  // one-shot claim so the test can only ever run once.
+  const TINY_TEST_VOLUME_BTC = 0.00007;
+  const tinyTestConfirmTokens = new Map<string, number>();
+  let tinyTestDoneMemory: { orderId: string | null; at: string } | null = null;
+
+  async function tinyTestClaimState(): Promise<{ done: boolean; orderId: string | null }> {
+    const pool = getAlphaDbPool();
+    if (pool) {
+      try {
+        await pool.query(
+          `CREATE TABLE IF NOT EXISTS alpha_kraken_tiny_test (
+             id INTEGER PRIMARY KEY CHECK (id = 1),
+             order_id TEXT,
+             status TEXT NOT NULL,
+             created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+           )`
+        );
+        const { rows } = await pool.query('SELECT order_id, status FROM alpha_kraken_tiny_test WHERE id = 1');
+        if (rows.length > 0) return { done: true, orderId: rows[0].order_id ?? null };
+        return { done: false, orderId: null };
+      } catch {
+        // fall through to in-memory state
+      }
+    }
+    return tinyTestDoneMemory
+      ? { done: true, orderId: tinyTestDoneMemory.orderId }
+      : { done: false, orderId: null };
+  }
+
+  async function tinyTestClaim(): Promise<boolean> {
+    const pool = getAlphaDbPool();
+    if (pool) {
+      try {
+        await pool.query(
+          `CREATE TABLE IF NOT EXISTS alpha_kraken_tiny_test (
+             id INTEGER PRIMARY KEY CHECK (id = 1),
+             order_id TEXT,
+             status TEXT NOT NULL,
+             created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+           )`
+        );
+        const result = await pool.query(
+          `INSERT INTO alpha_kraken_tiny_test (id, status) VALUES (1, 'claimed')
+           ON CONFLICT (id) DO NOTHING`
+        );
+        return (result.rowCount ?? 0) > 0;
+      } catch {
+        // fall through to in-memory claim
+      }
+    }
+    if (tinyTestDoneMemory) return false;
+    tinyTestDoneMemory = { orderId: null, at: new Date().toISOString() };
+    return true;
+  }
+
+  async function tinyTestRecordOrder(orderId: string): Promise<void> {
+    tinyTestDoneMemory = { orderId, at: new Date().toISOString() };
+    const pool = getAlphaDbPool();
+    if (pool) {
+      try {
+        await pool.query(
+          `UPDATE alpha_kraken_tiny_test SET order_id = $1, status = 'placed' WHERE id = 1`,
+          [orderId]
+        );
+      } catch {
+        // in-memory record above still guards this process
+      }
+    }
+  }
+
+  async function tinyTestReleaseClaim(): Promise<void> {
+    // Only called when Kraken explicitly refused the order (no order exists),
+    // so Travis can fix the cause and retry the one test.
+    tinyTestDoneMemory = null;
+    const pool = getAlphaDbPool();
+    if (pool) {
+      try {
+        await pool.query(`DELETE FROM alpha_kraken_tiny_test WHERE id = 1 AND order_id IS NULL`);
+      } catch {
+        // leave claim in place rather than risk a second sell
+      }
+    }
+  }
+
+  function tinyTestGateCheck(req: express.Request, res: express.Response): boolean {
+    if (!isZoneOwnerRequest(req)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Owner only: sign in as Travis (Owner) for the tiny Kraken test.',
+      });
+      return false;
+    }
+    const body = (req.body ?? {}) as { liveEnabledByOwner?: unknown };
+    if (body.liveEnabledByOwner !== true) {
+      res.status(403).json({
+        ok: false,
+        gate3Off: true,
+        error:
+          'Gate 3 is OFF. Turn ON the Owner Live-Trading Switch (Real-Money Gates panel, "Enable Live Kraken Cash-Out" button) first, then run the tiny test.',
+      });
+      return false;
+    }
+    return true;
+  }
+
+  app.get('/api/kraken/tiny-test/status', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isZoneOwnerRequest(req)) {
+      res.status(401).json({ ok: false, error: 'Owner only: sign in as Travis (Owner).' });
+      return;
+    }
+    const state = await tinyTestClaimState();
+    res.json({ ok: true, done: state.done, orderId: state.orderId, volumeBtc: TINY_TEST_VOLUME_BTC });
+  });
+
+  app.post('/api/kraken/tiny-test/prepare', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!tinyTestGateCheck(req, res)) return;
+    const keys = getServerKrakenKeys();
+    if (!keys) {
+      res.status(503).json({ ok: false, error: 'Kraken API keys are not configured in Render env.' });
+      return;
+    }
+    const state = await tinyTestClaimState();
+    if (state.done) {
+      res.status(409).json({
+        ok: false,
+        done: true,
+        orderId: state.orderId,
+        error: 'Tiny live test already ran once. One trade only — it will not run again.',
+      });
+      return;
+    }
+    try {
+      const ticker = await getTicker('XXBTZCAD');
+      let takerFeeRate = 0.008;
+      try {
+        takerFeeRate = (await new KrakenClient(keys).getTradeFees()).takerFee;
+      } catch {
+        // labeled estimate below uses the fallback rate
+      }
+      const estimatedCad = TINY_TEST_VOLUME_BTC * ticker.bid;
+      const estimatedFeeCad = estimatedCad * takerFeeRate;
+      const confirmToken = crypto.randomBytes(24).toString('hex');
+      const now = Date.now();
+      for (const [token, expiresAt] of tinyTestConfirmTokens) {
+        if (expiresAt <= now) tinyTestConfirmTokens.delete(token);
+      }
+      tinyTestConfirmTokens.set(confirmToken, now + 120_000);
+      res.json({
+        ok: true,
+        volumeBtc: TINY_TEST_VOLUME_BTC,
+        pair: 'BTC/CAD',
+        bidCad: ticker.bid,
+        estimatedCad,
+        estimatedFeeCad,
+        estimatedNetCad: estimatedCad - estimatedFeeCad,
+        confirmToken,
+        expiresInSeconds: 120,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not prepare the tiny test quote.',
+      });
+    }
+  });
+
+  app.post('/api/kraken/tiny-test/sell', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!tinyTestGateCheck(req, res)) return;
+    const body = (req.body ?? {}) as { volume?: unknown; confirmToken?: unknown };
+    if (body.volume !== undefined && Number(body.volume) !== TINY_TEST_VOLUME_BTC) {
+      res.status(400).json({
+        ok: false,
+        error: `Tiny test volume is fixed at exactly ${TINY_TEST_VOLUME_BTC} BTC. No other amount is allowed.`,
+      });
+      return;
+    }
+    const confirmToken = typeof body.confirmToken === 'string' ? body.confirmToken : '';
+    const expiresAt = tinyTestConfirmTokens.get(confirmToken);
+    // Consume the token before any order call: a double-tap or retry with
+    // the same token can never place a second sell.
+    tinyTestConfirmTokens.delete(confirmToken);
+    if (!confirmToken || !expiresAt || expiresAt <= Date.now()) {
+      res.status(409).json({
+        ok: false,
+        error: 'Confirm step expired or already used. Tap Review again for a fresh confirm.',
+      });
+      return;
+    }
+    const keys = getServerKrakenKeys();
+    if (!keys) {
+      res.status(503).json({ ok: false, error: 'Kraken API keys are not configured in Render env.' });
+      return;
+    }
+    const client = new KrakenClient(keys);
+    try {
+      // Available BTC = total balance minus BTC held by open sell orders
+      // (his 0.00067 BTC limit sell at 76,544 stays untouched and held).
+      const balances = await client.getBalances();
+      const totalBtc = Number(balances.XXBT ?? balances.XBT ?? 0);
+      let heldBtc = 0;
+      try {
+        const open = await client.privateCall<{ open?: Record<string, any> }>('/0/private/OpenOrders');
+        for (const order of Object.values(open?.open ?? {})) {
+          const descr = (order as any)?.descr ?? {};
+          if (descr.pair === 'XXBTZCAD' && descr.type === 'sell') {
+            heldBtc += Math.max(0, Number((order as any).vol ?? 0) - Number((order as any).vol_exec ?? 0));
+          }
+        }
+      } catch {
+        // If OpenOrders is unavailable, fall back to total balance check;
+        // Kraken itself refuses sells beyond available funds.
+        heldBtc = 0;
+      }
+      const availableBtc = totalBtc - heldBtc;
+      if (!Number.isFinite(availableBtc) || availableBtc < TINY_TEST_VOLUME_BTC) {
+        res.status(400).json({
+          ok: false,
+          error: `Not enough available BTC for the tiny test: available ${availableBtc.toFixed(8)} BTC (total ${totalBtc.toFixed(8)}, held by open orders ${heldBtc.toFixed(8)}), need ${TINY_TEST_VOLUME_BTC}.`,
+        });
+        return;
+      }
+      const claimed = await tinyTestClaim();
+      if (!claimed) {
+        res.status(409).json({
+          ok: false,
+          done: true,
+          error: 'Tiny live test already ran once. One trade only — it will not run again.',
+        });
+        return;
+      }
+      let orderId: string;
+      try {
+        orderId = await client.placeMarketSell('XXBTZCAD', TINY_TEST_VOLUME_BTC);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '';
+        if (message.startsWith('Kraken refused')) {
+          // Kraken explicitly refused: no order exists, release the claim.
+          await tinyTestReleaseClaim();
+        }
+        throw err;
+      }
+      await tinyTestRecordOrder(orderId);
+      let order: { status: string; volExec: number; cost: number; fee: number; price: number } | null = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          order = await client.getOrder(orderId);
+          if (order.status === 'closed' || order.volExec > 0) break;
+        } catch {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      let balancesAfter: Record<string, string> | null = null;
+      try {
+        balancesAfter = await client.getBalances();
+      } catch {
+        balancesAfter = null;
+      }
+      res.json({
+        ok: true,
+        orderId,
+        volumeBtc: TINY_TEST_VOLUME_BTC,
+        pair: 'BTC/CAD',
+        order,
+        balancesAfter: balancesAfter
+          ? {
+              btc: balancesAfter.XXBT ?? balancesAfter.XBT ?? null,
+              cad: balancesAfter.ZCAD ?? null,
+            }
+          : null,
+        note: 'Sell only. CAD stays in Kraken. No withdrawal. Turn Gate 3 (Owner Live-Trading Switch) back OFF now.',
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Tiny live test sell failed.',
       });
     }
   });
