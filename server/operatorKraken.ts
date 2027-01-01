@@ -78,9 +78,60 @@ function decryptVault(entry: KrakenVaultEntry): string | null {
     return null;
   }
 }
-// Kept for the future per-user cash-out route; ciphertext is decrypted only
-// server-side at trade time, never sent to the browser.
-void decryptVault;
+export function isOperatorEmail(email: unknown): boolean {
+  const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  return Boolean(normalized) && operatorAllowlist.some((a) => a.email === normalized);
+}
+
+/**
+ * Decrypt one user's vault Kraken keys, server-side only, at trade time.
+ * Returns null when nothing is connected or decryption fails. Callers must
+ * never log or return these values to the browser.
+ */
+export async function getVaultKrakenKeys(
+  emailRaw: string,
+): Promise<{ apiKey: string; apiSecret: string } | null> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email) return null;
+  let entry: KrakenVaultEntry | null = krakenVault.get(email) ?? null;
+  const pool = await durablePool();
+  if (pool) {
+    try {
+      const found = await pool.query<{ iv: string; tag: string; data: string; interac_email: string; balance_cad: string | null; connected_at: Date | string }>(
+        'SELECT iv, tag, data, interac_email, balance_cad, connected_at FROM alpha_kraken_vault WHERE email = $1',
+        [email],
+      );
+      const row = found.rows[0];
+      if (row) {
+        entry = {
+          iv: row.iv, tag: row.tag, data: row.data,
+          interacEmail: row.interac_email,
+          balanceCad: row.balance_cad === null ? null : Number(row.balance_cad),
+          connectedAt: new Date(row.connected_at).toISOString(),
+        };
+        krakenVault.set(email, entry);
+      } else if (entry) {
+        // Durable store is authoritative: a deleted vault row means
+        // disconnected, even if a stale memory copy remains.
+        krakenVault.delete(email);
+        entry = null;
+      }
+    } catch (err) {
+      markDurableFailure(err);
+    }
+  }
+  if (!entry) return null;
+  const plain = decryptVault(entry);
+  if (!plain) return null;
+  try {
+    const parsed = JSON.parse(plain) as { apiKey?: unknown; apiSecret?: unknown };
+    const apiKey = typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '';
+    const apiSecret = typeof parsed.apiSecret === 'string' ? parsed.apiSecret.trim() : '';
+    return apiKey && apiSecret ? { apiKey, apiSecret } : null;
+  } catch {
+    return null;
+  }
+}
 
 // --- durable store (PostgreSQL via existing DATABASE_URL) ---
 let durableReady = false;
@@ -189,7 +240,7 @@ async function krakenBalanceCad(apiKey: string, apiSecret: string): Promise<numb
 export function operatorSessionFromRequest(req: express.Request): { email: string; name: string } | null {
   const token = String(req.headers['x-operator-session'] || '');
   const op = operatorSessions.get(token);
-  return op && op.exp > Date.now() ? { email: op.email, name: op.name } : null;
+  return op && op.exp > Date.now() && isOperatorEmail(op.email) ? { email: op.email, name: op.name } : null;
 }
 
 function callerEmail(req: express.Request): string | null {

@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "test:zone": "tsx --test server/zoneSteps.test.ts",
     "test:premium": "tsx --test server/premiumCheckout.test.ts",
-    "test": "tsx --test server/alphaAiProviderOrder.test.ts server/growthPlan.test.ts server/premiumCheckout.test.ts server/zoneSteps.test.ts server/agwFeedBinding.test.ts server/sevenAlgoOrchestrator.test.ts",
+    "test": "tsx --test server/alphaAiProviderOrder.test.ts server/growthPlan.test.ts server/premiumCheckout.test.ts server/zoneSteps.test.ts server/agwFeedBinding.test.ts server/sevenAlgoOrchestrator.test.ts server/botAccess.test.ts",
     "test:agw": "tsx --test server/agwFeedBinding.test.ts server/sevenAlgoOrchestrator.test.ts"
   },
   "dependencies": {
