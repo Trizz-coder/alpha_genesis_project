@@ -15,6 +15,12 @@ interface LiveBotStatus {
   strategy: string;
   botBtc: number;
   netSpentCad: number;
+  allocBtc: number;
+  soldBtc: number;
+  botCadProceeds: number;
+  avgSellPrice: number | null;
+  exposureCad: number;
+  openLeg: string | null;
   openOrder: { txid: string; side: string; volume: number; price: number } | null;
   today: { day: string; trades: number; pnlCad: number };
   lastTickAt: string | null;
@@ -88,9 +94,8 @@ export function KrakenLiveBotPanel({
           <p className="mt-0.5 text-slate-600 dark:text-slate-300">
             Real money, BTC/CAD limit orders only. Hard limits: <strong>$30 bankroll cap</strong> ·{' '}
             <strong>$10 max per trade</strong> · <strong>10 trades max per day</strong> ·{' '}
-            <strong>stops itself at $3 daily loss</strong>. No margin, no withdrawals. It only
-            sells BTC it bought itself — your existing BTC and your 76,544 sell order are never
-            touched.
+            <strong>stops itself at $3 daily loss</strong>. No margin, no withdrawals. It trades
+            both ways inside those limits and never touches your 76,544 sell order.
           </p>
         </div>
         <span
@@ -103,18 +108,26 @@ export function KrakenLiveBotPanel({
       </div>
 
       <p className="text-slate-600 dark:text-slate-300">
-        Strategy: hourly BTC/CAD — BUY up to $10 when RSI(14) &lt; 35 and price above SMA(20);
-        SELL bot-bought BTC when RSI(14) &gt; 65, or +2% above bot entry, or −1.5% below it.
-        Checks every 5 minutes while the app server is awake (free hosting sleeps when idle, so
-        the bot pauses then). Strategy is unproven live — no profit promise.
+        Strategy, both ways: hourly BTC/CAD, one rotation leg at a time. BUY-LOW: buy up to
+        $10 when RSI(14) &lt; 35 and price above SMA(20); sell that bot-bought BTC when RSI(14)
+        &gt; 65, or +2% above bot entry, or −1.5% below it. SELL-HIGH: sell up to $10 of
+        allocated available BTC when RSI(14) &gt; 65; buy it back when RSI(14) &lt; 35, or −2%
+        below avg sell price, or +1.5% above it (stop). Exposure = buy-low net spent +
+        allocated slice value + sold-leg basis, capped at $30. Checks every 5 minutes while
+        the app server is awake (free hosting sleeps when idle, so the bot pauses then).
+        Strategy is unproven live — no profit promise.
       </p>
 
       {status && (
         <div className="grid grid-cols-2 gap-2 text-slate-700 dark:text-slate-200 sm:grid-cols-4">
           <div>Today ({status.today.day})<br /><strong>{status.today.trades}/10 trades</strong></div>
           <div>Today P&amp;L<br /><strong>{status.today.pnlCad >= 0 ? '+' : ''}{status.today.pnlCad.toFixed(2)} CAD</strong></div>
-          <div>Bot BTC<br /><strong>{status.botBtc.toFixed(8)}</strong></div>
-          <div>Net spent of $30<br /><strong>{status.netSpentCad.toFixed(2)} CAD</strong></div>
+          <div>Bot BTC (buy-low)<br /><strong>{status.botBtc.toFixed(8)}</strong></div>
+          <div>Exposure of $30<br /><strong>{status.exposureCad.toFixed(2)} CAD</strong></div>
+          <div>Allocated slice BTC<br /><strong>{status.allocBtc.toFixed(8)}</strong></div>
+          <div>Sold, awaiting buy-back<br /><strong>{status.soldBtc.toFixed(8)} BTC</strong></div>
+          <div>Bot CAD proceeds held<br /><strong>{status.botCadProceeds.toFixed(2)} CAD</strong></div>
+          <div>Open leg<br /><strong>{status.openLeg ?? 'none'}</strong></div>
         </div>
       )}
       {status?.lastSignal && (
@@ -155,8 +168,9 @@ export function KrakenLiveBotPanel({
       {!on && confirming && (
         <div className="space-y-2 rounded-lg border border-rose-500/50 bg-rose-500/10 p-3">
           <p className="font-semibold text-slate-900 dark:text-slate-100">
-            Real money confirm: bot may trade up to $30 total, $10 per trade, 10 trades a day,
-            and stops itself at $3 daily loss. It starts checking immediately.
+            Real money confirm: bot trades BOTH ways (buy-low and sell-high/buy-back) up to $30
+            total exposure, $10 per trade, 10 trades a day total, and stops itself at $3 daily
+            loss. Your 76,544 sell order is never touched. It starts checking immediately.
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -165,6 +179,7 @@ export function KrakenLiveBotPanel({
               onClick={() =>
                 void post('/api/kraken/live-bot/enable', {
                   liveEnabledByOwner,
+                  confirmBothWays: true,
                   confirmLimits: LIMITS,
                 })
               }

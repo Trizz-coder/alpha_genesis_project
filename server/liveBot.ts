@@ -13,13 +13,25 @@ import { KrakenClient } from './alphaGenesisCashOutConverter.ts';
 // enables itself; enabling requires the owner session/token, the Gate 3
 // live flag, and a confirm payload restating the exact limits.
 //
-// Strategy rule (stated verbatim in the UI, no profit promise):
-//   Hourly BTC/CAD candles. BUY up to $10 when RSI(14) < 35 and price is
-//   above SMA(20). SELL bot-bought BTC only when RSI(14) > 65, or price is
-//   +2% above the bot's average entry, or -1.5% below it.
-// The bot only ever sells BTC it bought itself (tracked separately); it
-// never touches Travis's existing BTC or his open 0.00067 BTC limit sell
-// at 76,544 CAD, and it only ever cancels its own order ids.
+// Strategy rule, BOTH WAYS (stated verbatim in the UI, no profit promise):
+//   Hourly BTC/CAD candles, one rotation leg at a time.
+//   BUY-LOW side: BUY up to $10 when RSI(14) < 35 and price is above
+//   SMA(20). SELL that bot-bought BTC when RSI(14) > 65, or price is +2%
+//   above the bot's average entry, or -1.5% below it.
+//   SELL-HIGH side: when RSI(14) > 65, SELL up to $10 worth of BTC from a
+//   bot-allocated slice of AVAILABLE BTC (total balance minus BTC held by
+//   open orders, minus bot-bought BTC). BUY that BTC back when RSI(14) <
+//   35, or price is -2% below the bot's average sell price, or +1.5% above
+//   it (stop). Bought-back BTC returns to Travis's holdings; the CAD
+//   difference is the realized P&L of the rotation.
+// Bankroll accounting (never double-counted): exposure = net CAD spent on
+// the buy-low side + CAD value of the allocated sell slice at allocation
+// + allocation-value basis of BTC sold and awaiting buy-back. Exposure
+// must stay within the $30 cap; a new leg only starts with >= $5 room.
+// The bot never sells beyond its allocated slice plus bot-bought BTC, never
+// touches Travis's open 0.00067 BTC limit sell at 76,544 CAD (that BTC is
+// held by his order and excluded from available), and only ever cancels
+// its own order ids.
 //
 // Honest limit: Render's free tier sleeps when idle, so the 5-minute loop
 // only runs while the service is awake. State persists in Postgres
@@ -37,9 +49,11 @@ const TICK_MS = 5 * 60_000;
 const STALE_ORDER_MS = 60 * 60_000;
 const DUST_BTC = 0.00002;
 
+type BotOrderPurpose = 'buyLow' | 'sellBotBought' | 'sellHigh' | 'buyBack';
 interface BotOpenOrder {
   txid: string;
   side: 'buy' | 'sell';
+  purpose?: BotOrderPurpose; // absent on pre-both-ways orders; inferred from side
   volume: number;
   price: number;
   placedAt: string;
@@ -52,7 +66,13 @@ interface BotState {
   killed: boolean;
   botBtc: number;
   botCostCad: number; // cost basis (incl. fees) of botBtc
-  netSpentCad: number; // buys (cost+fees) minus sell proceeds (net of fees)
+  netSpentCad: number; // buy-low buys (cost+fees) minus their sell proceeds
+  allocBtc: number; // allocated sell-high slice, not yet sold
+  allocCostCad: number; // CAD value of allocBtc at allocation time
+  soldBtc: number; // BTC sold high, awaiting buy-back
+  soldProceedsCad: number; // net CAD proceeds held for buy-back
+  soldGrossCad: number; // gross CAD (pre-fee) of soldBtc, for avg sell price
+  soldBasisCad: number; // allocation-value basis of soldBtc
   openOrder: BotOpenOrder | null;
   days: Record<string, BotDay>;
   log: BotLogLine[];
@@ -67,6 +87,12 @@ const freshState = (): BotState => ({
   botBtc: 0,
   botCostCad: 0,
   netSpentCad: 0,
+  allocBtc: 0,
+  allocCostCad: 0,
+  soldBtc: 0,
+  soldProceedsCad: 0,
+  soldGrossCad: 0,
+  soldBasisCad: 0,
   openOrder: null,
   days: {},
   log: [],
@@ -90,6 +116,13 @@ function dayOf(s: BotState, day = winnipegDay()): BotDay {
 }
 function logLine(msg: string): void {
   state.log = [{ at: new Date().toISOString(), msg }, ...state.log].slice(0, 100);
+}
+// Total bankroll exposure across BOTH sides; capped at $30. See header.
+function exposureCad(): number {
+  return state.netSpentCad + state.allocCostCad + state.soldBasisCad;
+}
+function orderPurpose(order: BotOpenOrder): BotOrderPurpose {
+  return order.purpose ?? (order.side === 'buy' ? 'buyLow' : 'sellBotBought');
 }
 
 async function loadState(): Promise<void> {
@@ -177,13 +210,14 @@ async function fetchCloses(): Promise<number[]> {
 // Apply a finished bot order's fill to bot accounting exactly once.
 function applyFill(order: BotOpenOrder, volExec: number, cost: number, fee: number): void {
   if (volExec <= 0) { logLine(`Bot ${order.side} order ${order.txid} closed with no fill.`); return; }
-  if (order.side === 'buy') {
+  const purpose = orderPurpose(order);
+  if (purpose === 'buyLow') {
     const total = cost + fee;
     state.botBtc += volExec;
     state.botCostCad += total;
     state.netSpentCad += total;
-    logLine(`Bot BUY filled: ${volExec.toFixed(8)} BTC for ${total.toFixed(2)} CAD (incl. ${fee.toFixed(4)} fee). Bot BTC now ${state.botBtc.toFixed(8)}.`);
-  } else {
+    logLine(`Bot BUY-LOW filled: ${volExec.toFixed(8)} BTC for ${total.toFixed(2)} CAD (incl. ${fee.toFixed(4)} fee). Bot BTC now ${state.botBtc.toFixed(8)}.`);
+  } else if (purpose === 'sellBotBought') {
     const proceeds = cost - fee;
     const basis = state.botBtc > 0 ? state.botCostCad * Math.min(1, volExec / state.botBtc) : 0;
     const pnl = proceeds - basis;
@@ -192,7 +226,35 @@ function applyFill(order: BotOpenOrder, volExec: number, cost: number, fee: numb
     state.botBtc = Math.max(0, state.botBtc - volExec);
     if (state.botBtc < DUST_BTC) { state.botBtc = 0; state.botCostCad = 0; }
     state.netSpentCad -= proceeds;
-    logLine(`Bot SELL filled: ${volExec.toFixed(8)} BTC for ${proceeds.toFixed(2)} CAD net, realized P&L ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} CAD.`);
+    logLine(`Bot SELL (bot-bought) filled: ${volExec.toFixed(8)} BTC for ${proceeds.toFixed(2)} CAD net, realized P&L ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} CAD.`);
+  } else if (purpose === 'sellHigh') {
+    const proceeds = cost - fee;
+    const frac = state.allocBtc > 0 ? Math.min(1, volExec / state.allocBtc) : 0;
+    const basis = state.allocCostCad * frac;
+    state.allocCostCad = Math.max(0, state.allocCostCad - basis);
+    state.allocBtc = Math.max(0, state.allocBtc - volExec);
+    if (state.allocBtc < DUST_BTC) { state.allocBtc = 0; state.allocCostCad = 0; }
+    state.soldBtc += volExec;
+    state.soldProceedsCad += proceeds;
+    state.soldGrossCad += cost;
+    state.soldBasisCad += basis;
+    logLine(`Bot SELL-HIGH filled: ${volExec.toFixed(8)} BTC for ${proceeds.toFixed(2)} CAD net (avg sell ${(cost / volExec).toFixed(1)}). Awaiting buy-back; bot CAD proceeds held ${state.soldProceedsCad.toFixed(2)}.`);
+  } else {
+    // buyBack: BTC returns to Travis's holdings (not botBtc); CAD
+    // difference vs the sell proceeds is the rotation's realized P&L.
+    const total = cost + fee;
+    const frac = state.soldBtc > 0 ? Math.min(1, volExec / state.soldBtc) : 0;
+    const proceedsShare = state.soldProceedsCad * frac;
+    const pnl = proceedsShare - total;
+    dayOf(state).pnlCad += pnl;
+    state.soldProceedsCad = Math.max(0, state.soldProceedsCad - proceedsShare);
+    state.soldGrossCad = Math.max(0, state.soldGrossCad - state.soldGrossCad * frac);
+    state.soldBasisCad = Math.max(0, state.soldBasisCad - state.soldBasisCad * frac);
+    state.soldBtc = Math.max(0, state.soldBtc - volExec);
+    if (state.soldBtc < DUST_BTC) {
+      state.soldBtc = 0; state.soldProceedsCad = 0; state.soldGrossCad = 0; state.soldBasisCad = 0;
+    }
+    logLine(`Bot BUY-BACK filled: ${volExec.toFixed(8)} BTC for ${total.toFixed(2)} CAD, rotation realized P&L ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} CAD. BTC returned to holdings.`);
   }
 }
 
@@ -261,7 +323,7 @@ async function botTick(): Promise<void> {
     }
     state.lastSignal = `BTC/CAD ${price.toFixed(1)} · SMA20 ${sma20.toFixed(1)} · RSI14 ${rsi14.toFixed(1)}`;
 
-    const placeLimit = async (side: 'buy' | 'sell', volume: number, limitPrice: number): Promise<void> => {
+    const placeLimit = async (side: 'buy' | 'sell', purpose: BotOrderPurpose, volume: number, limitPrice: number): Promise<void> => {
       const vol = Math.floor(volume * 1e8) / 1e8;
       if (vol <= 0) throw new Error('volume rounds to zero');
       const result = await client.privateCall<{ txid?: string[] }>('/0/private/AddOrder', {
@@ -270,26 +332,95 @@ async function botTick(): Promise<void> {
       });
       const txid = result.txid?.[0];
       if (!txid) throw new Error('Kraken did not return an order id');
-      state.openOrder = { txid, side, volume: vol, price: limitPrice, placedAt: new Date().toISOString(), day: winnipegDay() };
+      state.openOrder = { txid, side, purpose, volume: vol, price: limitPrice, placedAt: new Date().toISOString(), day: winnipegDay() };
       dayOf(state).trades += 1;
-      logLine(`Bot ${side.toUpperCase()} limit placed: ${vol.toFixed(8)} BTC @ ${limitPrice.toFixed(1)} CAD (order ${txid}). Trade ${dayOf(state).trades}/${LIVE_BOT_LIMITS.maxTradesPerDay} today.`);
+      logLine(`Bot ${side.toUpperCase()} (${purpose}) limit placed: ${vol.toFixed(8)} BTC @ ${limitPrice.toFixed(1)} CAD (order ${txid}). Trade ${dayOf(state).trades}/${LIVE_BOT_LIMITS.maxTradesPerDay} today.`);
     };
 
+    // One rotation leg at a time, shared counters/limits across both sides.
     if (state.botBtc >= DUST_BTC) {
+      // Buy-low leg open: only its exit.
       const entry = state.botCostCad / state.botBtc;
       const shouldSell = rsi14 > 65 || price >= entry * 1.02 || price <= entry * 0.985;
       if (!shouldSell) { await saveState(); return; }
       const volume = Math.min(state.botBtc, LIVE_BOT_LIMITS.perTradeCad / price);
-      await placeLimit('sell', volume, price * 0.999);
+      await placeLimit('sell', 'sellBotBought', volume, price * 1.001);
+      await saveState();
+      return;
+    }
+
+    if (state.soldBtc >= DUST_BTC) {
+      // Sell-high leg open: only its buy-back.
+      const avgSell = state.soldGrossCad / state.soldBtc;
+      const shouldBuyBack = rsi14 < 35 || price <= avgSell * 0.98 || price >= avgSell * 1.015;
+      if (!shouldBuyBack) { await saveState(); return; }
+      const balances = await client.getBalances();
+      const cad = Number(balances.ZCAD ?? balances.CAD ?? 0);
+      let volume = Math.min(state.soldBtc, LIVE_BOT_LIMITS.perTradeCad / price);
+      if (volume * price > cad * 0.99) volume = (cad * 0.99) / price;
+      if (volume * price < 5) {
+        logLine(`Buy-back signal skipped: only ${cad.toFixed(2)} CAD available in Kraken (need about $5+).`);
+        await saveState();
+        return;
+      }
+      await placeLimit('buy', 'buyBack', volume, price * 0.999);
+      await saveState();
+      return;
+    }
+
+    if (rsi14 > 65) {
+      // Sell-high entry: allocate a slice of AVAILABLE BTC (total minus
+      // open-order holds, incl. Travis's 76,544 order, minus bot-bought).
+      const room = LIVE_BOT_LIMITS.bankrollCad - exposureCad();
+      if (room < 5) {
+        logLine(`Sell-high signal skipped: bankroll room ${room.toFixed(2)} CAD under the $30 cap.`);
+        await saveState();
+        return;
+      }
+      const balances = await client.getBalances();
+      const totalBtc = Number(balances.XXBT ?? balances.XBT ?? 0);
+      let heldBtc = 0;
+      try {
+        const open = await client.privateCall<{ open?: Record<string, any> }>('/0/private/OpenOrders');
+        for (const o of Object.values(open?.open ?? {})) {
+          const descr = (o as any)?.descr ?? {};
+          if (descr.pair === PAIR && descr.type === 'sell') {
+            heldBtc += Math.max(0, Number((o as any).vol ?? 0) - Number((o as any).vol_exec ?? 0));
+          }
+        }
+      } catch {
+        logLine('Sell-high signal skipped: could not read open orders to confirm available BTC (76,544 order hold unverified).');
+        await saveState();
+        return;
+      }
+      const availableBtc = totalBtc - heldBtc - state.botBtc - state.allocBtc;
+      const notional = Math.min(LIVE_BOT_LIMITS.perTradeCad, room, availableBtc * price);
+      if (notional < 5) {
+        logLine(`Sell-high signal skipped: available BTC ${availableBtc.toFixed(8)} (total ${totalBtc.toFixed(8)}, held by open orders ${heldBtc.toFixed(8)}) is under about $5 at current price.`);
+        await saveState();
+        return;
+      }
+      const volume = Math.floor((notional / price) * 1e8) / 1e8;
+      state.allocBtc += volume;
+      state.allocCostCad += volume * price;
+      try {
+        await placeLimit('sell', 'sellHigh', volume, price * 1.001);
+      } catch (err) {
+        // Order never placed: release the allocation.
+        state.allocBtc = Math.max(0, state.allocBtc - volume);
+        state.allocCostCad = Math.max(0, state.allocCostCad - volume * price);
+        throw err;
+      }
+      logLine(`Allocated sell-high slice ${volume.toFixed(8)} BTC (~${(volume * price).toFixed(2)} CAD at allocation). Exposure now ${exposureCad().toFixed(2)}/30 CAD.`);
       await saveState();
       return;
     }
 
     const shouldBuy = rsi14 < 35 && price > sma20;
     if (!shouldBuy) { await saveState(); return; }
-    const bankrollRoom = LIVE_BOT_LIMITS.bankrollCad - state.netSpentCad;
+    const bankrollRoom = LIVE_BOT_LIMITS.bankrollCad - exposureCad();
     if (bankrollRoom < 5) {
-      logLine(`Buy signal skipped: bankroll room ${bankrollRoom.toFixed(2)} CAD under the $30 cap.`);
+      logLine(`Buy-low signal skipped: bankroll room ${bankrollRoom.toFixed(2)} CAD under the $30 cap.`);
       await saveState();
       return;
     }
@@ -297,11 +428,11 @@ async function botTick(): Promise<void> {
     const cad = Number(balances.ZCAD ?? balances.CAD ?? 0);
     const notional = Math.min(LIVE_BOT_LIMITS.perTradeCad, bankrollRoom, cad * 0.99);
     if (notional < 5) {
-      logLine(`Buy signal skipped: only ${cad.toFixed(2)} CAD available in Kraken (need about $5+). Deposit CAD or wait for sells.`);
+      logLine(`Buy-low signal skipped: only ${cad.toFixed(2)} CAD available in Kraken (need about $5+). Deposit CAD or wait for sells.`);
       await saveState();
       return;
     }
-    await placeLimit('buy', notional / price, price * 0.999);
+    await placeLimit('buy', 'buyLow', notional / price, price * 0.999);
     await saveState();
   } catch (err) {
     logLine(`Tick error: ${err instanceof Error ? err.message : 'unknown error'}`);
@@ -319,12 +450,20 @@ function statusPayload() {
     killed: state.killed,
     limits: LIVE_BOT_LIMITS,
     strategy:
-      'Hourly BTC/CAD: BUY up to $10 when RSI(14) < 35 and price above SMA(20). ' +
-      'SELL bot-bought BTC only when RSI(14) > 65, or +2% above bot entry, or -1.5% below it. ' +
-      'Limit (post-only) orders only. No profit promise; strategy unproven live.',
+      'Both ways, hourly BTC/CAD, one rotation leg at a time. BUY-LOW: buy up to $10 when RSI(14) < 35 and price above SMA(20); sell that bot-bought BTC when RSI(14) > 65, or +2% above bot entry, or -1.5% below it. ' +
+      'SELL-HIGH: sell up to $10 of allocated available BTC when RSI(14) > 65; buy it back when RSI(14) < 35, or -2% below avg sell price, or +1.5% above it (stop). ' +
+      'Exposure = buy-low net spent + allocated slice value + sold-leg basis, capped at $30. Limit (post-only) orders only. No profit promise; strategy unproven live.',
     botBtc: state.botBtc,
     botCostCad: state.botCostCad,
     netSpentCad: state.netSpentCad,
+    allocBtc: state.allocBtc,
+    allocCostCad: state.allocCostCad,
+    soldBtc: state.soldBtc,
+    botCadProceeds: state.soldProceedsCad,
+    avgSellPrice: state.soldBtc > 0 ? state.soldGrossCad / state.soldBtc : null,
+    exposureCad: exposureCad(),
+    bankrollRoomCad: LIVE_BOT_LIMITS.bankrollCad - exposureCad(),
+    openLeg: state.botBtc >= DUST_BTC ? 'buyLow' : state.soldBtc >= DUST_BTC ? 'sellHigh' : state.allocBtc >= DUST_BTC ? 'sellHighAllocating' : null,
     openOrder: state.openOrder,
     today: { day: winnipegDay(), trades: today.trades, pnlCad: today.pnlCad },
     lastTickAt: state.lastTickAt,
@@ -367,12 +506,20 @@ export function registerLiveBotRoutes(app: express.Express): void {
     }
     const body = (req.body ?? {}) as {
       liveEnabledByOwner?: unknown;
+      confirmBothWays?: unknown;
       confirmLimits?: { bankrollCad?: unknown; perTradeCad?: unknown; maxTradesPerDay?: unknown; dailyLossStopCad?: unknown };
     };
     if (body.liveEnabledByOwner !== true) {
       res.status(403).json({
         ok: false, gate3Off: true,
         error: 'Gate 3 is OFF. Turn ON the Owner Live-Trading Switch (Real-Money Gates panel, "Enable Live Kraken Cash-Out") first, then enable the bot.',
+      });
+      return;
+    }
+    if (body.confirmBothWays !== true) {
+      res.status(400).json({
+        ok: false,
+        error: 'Confirm payload must restate the both-ways strategy: buy-low and sell-high/buy-back, same $30/$10/10/$3 limits, 76,544 order never touched.',
       });
       return;
     }
@@ -397,7 +544,7 @@ export function registerLiveBotRoutes(app: express.Express): void {
     }
     state.enabled = true;
     state.killed = false;
-    logLine('Live bot ENABLED by owner with limits $30 cap / $10 per trade / 10 per day / $3 daily stop.');
+    logLine('Live bot ENABLED by owner, BOTH WAYS (buy-low + sell-high/buy-back), limits $30 cap / $10 per trade / 10 per day / $3 daily stop.');
     await saveState();
     res.setHeader('Cache-Control', 'no-store');
     res.json(statusPayload());
