@@ -9,7 +9,7 @@ import {
   usePrefersReducedMotion,
 } from './webglUtils';
 
-const AGW_COIN_ARTWORK_URL = '/assets/aistudio/agw-token-icon-512_ba96518e.png';
+const AGW_COIN_ARTWORK_URL = '/assets/agw-logo.png';
 
 interface AgwCoin3DProps {
   /** Honest token label matching 2D Vault screen (e.g. Demo / Sepolia / Mainnet) */
