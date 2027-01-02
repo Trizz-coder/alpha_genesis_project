@@ -6,8 +6,8 @@ interface AlphaGenesisLogoProps {
   variant?: 'icon' | 'full';
 }
 
-const APP_ICON_SRC = '/assets/aistudio/alpha-genesis-app-icon-512_175a0d2b.png';
-const FULL_LOGO_SRC = '/assets/aistudio/alpha-genesis-logo_4c157f67.png';
+const APP_ICON_SRC = '/assets/alpha-genesis-wrapped-agw-icon.png';
+const FULL_LOGO_SRC = '/assets/alpha-genesis-wrapped-agw-logo.png';
 
 export const AlphaGenesisLogo: React.FC<AlphaGenesisLogoProps> = ({
   className = '',
@@ -24,7 +24,7 @@ export const AlphaGenesisLogo: React.FC<AlphaGenesisLogoProps> = ({
       return (
         <div
           className={`inline-flex items-center overflow-hidden rounded-lg bg-[#0B0F19] ring-1 ring-slate-800/70 shrink-0 ${className}`}
-          style={{ height: size, width: Math.round(size * 1.5) }}
+          style={{ height: size, width: Math.round(size * 1.91) }}
         >
           <img
             src={FULL_LOGO_SRC}

@@ -168,7 +168,9 @@ export const ALPHA_TOKEN_REGISTRY: Record<AlphaTokenTicker, AlphaTokenEntry> = {
   },
 };
 
-const AGW_COIN_ICON_SRC = '/assets/aistudio/agw-token-icon-512_ba96518e.png';
+const AGW_COIN_ICON_SRC = '/assets/agw-logo.png';
+const ETH_ICON_SRC = '/assets/ethereum-logo.png';
+const BTC_ICON_SRC = '/assets/bitcoin-logo.png';
 
 interface TokenBadgeProps {
   ticker: string;
@@ -183,6 +185,8 @@ export const TokenBadge: React.FC<TokenBadgeProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const [agwImgErr, setAgwImgErr] = useState(false);
+  const [ethImgErr, setEthImgErr] = useState(false);
+  const [btcImgErr, setBtcImgErr] = useState(false);
   const entry = ALPHA_TOKEN_REGISTRY[ticker as AlphaTokenTicker];
   const base = entry?.baseTicker || (ticker.replace(/^w/i, '').toUpperCase() as AlphaTokenEntry['baseTicker']);
   const isWrapped = entry ? entry.isWrapped : ticker.startsWith('w') || ticker === 'AGW';
@@ -205,6 +209,40 @@ export const TokenBadge: React.FC<TokenBadgeProps> = ({
       );
     }
     return <AlphaGenesisLogo size={size} className={className} />;
+  }
+
+  if (base === 'BTC' && !btcImgErr) {
+    return (
+      <div
+        className={`inline-flex items-center justify-center overflow-hidden rounded-full bg-[#0B0F19] ring-1 ring-amber-400/50 shrink-0 ${className}`}
+        style={{ width: size, height: size }}
+      >
+        <img
+          src={BTC_ICON_SRC}
+          alt="Bitcoin"
+          referrerPolicy="no-referrer"
+          onError={() => setBtcImgErr(true)}
+          className="h-full w-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  if (base === 'ETH' && !ethImgErr) {
+    return (
+      <div
+        className={`inline-flex items-center justify-center overflow-hidden rounded-full bg-[#0B0F19] ring-1 ring-indigo-400/50 shrink-0 ${className}`}
+        style={{ width: size, height: size }}
+      >
+        <img
+          src={ETH_ICON_SRC}
+          alt="Ethereum"
+          referrerPolicy="no-referrer"
+          onError={() => setEthImgErr(true)}
+          className="h-full w-full object-cover"
+        />
+      </div>
+    );
   }
 
   const gradId = `tok-grad-${uid}`;
