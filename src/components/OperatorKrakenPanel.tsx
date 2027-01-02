@@ -175,7 +175,7 @@ export function OperatorKrakenPanel() {
 
   const panelStyle: CSSProperties = {
     position: 'fixed', left: 12, bottom: 56, zIndex: 60, width: 340, maxWidth: 'calc(100vw - 24px)',
-    maxHeight: '80vh', overflowY: 'auto', background: 'rgba(2,6,23,0.92)', color: '#e2e8f0',
+    maxHeight: 'calc(100dvh - 136px)', overflowY: 'auto', background: 'rgba(2,6,23,0.92)', color: '#e2e8f0',
     border: '1px solid #059669', borderRadius: 14, padding: 14, fontSize: 13,
     boxShadow: '0 18px 50px rgba(0,0,0,.55)', backdropFilter: 'blur(8px)',
   };

@@ -204,7 +204,7 @@ export function AgwMinerPanel() {
 
   const panelStyle: CSSProperties = {
     position: 'fixed', right: 12, bottom: 100, zIndex: 60, width: 360, maxWidth: 'calc(100vw - 24px)',
-    maxHeight: '78vh', overflowY: 'auto', background: 'rgba(2,6,23,0.94)', color: '#e2e8f0',
+    maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto', background: 'rgba(2,6,23,0.94)', color: '#e2e8f0',
     border: '1px solid #0891b2', borderRadius: 14, padding: 14, fontSize: 13,
     boxShadow: '0 18px 50px rgba(0,0,0,.55)', backdropFilter: 'blur(8px)',
   };

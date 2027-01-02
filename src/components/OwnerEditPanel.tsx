@@ -98,7 +98,7 @@ export function OwnerEditPanel() {
   return (
     <div style={{
       position: 'fixed', left: 12, bottom: 144, zIndex: 60, width: 380, maxWidth: 'calc(100vw - 24px)',
-      maxHeight: '78vh', overflowY: 'auto', borderRadius: 16, padding: 14,
+      maxHeight: 'calc(100dvh - 224px)', overflowY: 'auto', borderRadius: 16, padding: 14,
       border: '1px solid rgba(245,158,11,.5)', background: 'rgba(2,6,23,.96)', color: '#e2e8f0',
       boxShadow: '0 18px 50px rgba(0,0,0,.55)',
     }}>

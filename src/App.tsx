@@ -2658,7 +2658,7 @@ export default function App() {
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-[65] lg:hidden flex">
           <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
           <div className="relative flex w-72 max-w-[85vw] flex-col bg-white/95 dark:bg-[#090e1d]/95 backdrop-blur-xl border-r border-slate-200/70 dark:border-slate-800/80 shadow-2xl">
             <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200/70 dark:border-slate-800/80">
@@ -3803,12 +3803,19 @@ export default function App() {
         onClose={() => setAccountPanelOpen(false)}
         onSignedIn={(user) => void handleAlphaSignedIn(user)}
       />
-      <OperatorKrakenPanel />
-      <WrappedNftPanel />
-      <AgwMinerPanel />
-      <OwnerEditPanel />
-      <AiInsightsPanel />
-      <ChartScanPanel />
+      {/* Floating bottom menus sit at z-60, above the account dialog.
+          Hide them while sign-in is open so they cannot cover the
+          password field or buttons on a phone. */}
+      {!accountPanelOpen && !mobileMenuOpen && (
+        <>
+          <OperatorKrakenPanel />
+          <WrappedNftPanel />
+          <AgwMinerPanel />
+          <OwnerEditPanel />
+          <AiInsightsPanel />
+          <ChartScanPanel />
+        </>
+      )}
       <OfflineIndicator />
     </div>
   );
