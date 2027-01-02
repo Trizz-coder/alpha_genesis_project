@@ -348,3 +348,23 @@ html.dark body.bg-slate-50 {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+
+/*
+ * Mobile readability: the transparent-glass passes above drop dark panels
+ * to ~14% opacity with no backdrop blur, which is barely readable on a
+ * phone over the particle background. On small screens keep panels
+ * mostly solid; desktop keeps the glass look.
+ */
+@media (max-width: 1023px) {
+  .dark .glass-panel, .dark .glass-subpanel,
+  .dark [class~="bg-slate-700"], .dark [class~="bg-slate-800"],
+  .dark [class~="bg-slate-900"], .dark [class~="bg-slate-950"],
+  .dark [class~="dark:bg-slate-700"], .dark [class~="dark:bg-slate-800"],
+  .dark [class~="dark:bg-slate-900"], .dark [class~="dark:bg-slate-950"],
+  .dark [class*="dark:bg-[#090e1d]"] {
+    background-color: rgba(11, 17, 32, 0.88) !important;
+  }
+  .glass-panel, .glass-subpanel {
+    background-color: rgba(255, 255, 255, 0.92) !important;
+  }
+}
