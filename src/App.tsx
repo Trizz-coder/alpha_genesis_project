@@ -3803,12 +3803,19 @@ export default function App() {
         onClose={() => setAccountPanelOpen(false)}
         onSignedIn={(user) => void handleAlphaSignedIn(user)}
       />
-      <OperatorKrakenPanel />
-      <WrappedNftPanel />
-      <AgwMinerPanel />
-      <OwnerEditPanel />
-      <AiInsightsPanel />
-      <ChartScanPanel />
+      {/* Floating bottom menus sit at z-60, above the account dialog.
+          Hide them while sign-in is open so they cannot cover the
+          password field or buttons on a phone. */}
+      {!accountPanelOpen && (
+        <>
+          <OperatorKrakenPanel />
+          <WrappedNftPanel />
+          <AgwMinerPanel />
+          <OwnerEditPanel />
+          <AiInsightsPanel />
+          <ChartScanPanel />
+        </>
+      )}
       <OfflineIndicator />
     </div>
   );
