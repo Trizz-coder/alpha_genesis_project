@@ -368,3 +368,34 @@ html.dark body.bg-slate-50 {
     background-color: rgba(255, 255, 255, 0.92) !important;
   }
 }
+
+/*
+ * Responsive guardrails (phone / tablet / desktop):
+ * - No horizontal page scroll from wide tables, charts, addresses or
+ *   fixed panels; wide content scrolls inside its own container.
+ * - Media and canvases never exceed their container.
+ * - Long hashes/addresses/emails wrap instead of pushing layout out.
+ * - Comfortable 44px tap targets and safe-area padding on touch phones.
+ */
+html, body, #root {
+  max-width: 100%;
+  overflow-x: clip;
+}
+img, video, canvas, svg {
+  max-width: 100%;
+}
+pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+@media (max-width: 1023px) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}
+@media (pointer: coarse) {
+  button, [role="button"] {
+    min-height: 44px;
+  }
+}

@@ -333,7 +333,7 @@ export function GrowthPanel({
         {entries.length === 0 ? (
           <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">No paper scores yet — be the first.</p>
         ) : (
-          <table className="mt-4 w-full text-left text-sm">
+          <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-700">
                 <th className="py-1">#</th>
@@ -354,7 +354,7 @@ export function GrowthPanel({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <span className="text-sm">

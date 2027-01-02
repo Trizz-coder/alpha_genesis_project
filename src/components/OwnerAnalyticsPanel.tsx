@@ -272,7 +272,7 @@ export function OwnerAnalyticsPanel({
             </div>
             {data.recentSignups.length ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full min-w-[560px] text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
                       <th className="py-2 pr-3">Email</th>
