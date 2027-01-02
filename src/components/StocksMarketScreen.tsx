@@ -1410,7 +1410,7 @@ export const StocksMarketScreen: React.FC<StocksMarketScreenProps> = ({
             </span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[560px] text-left text-xs">
               <thead className="border-b border-slate-200/70 bg-slate-50/70 text-slate-500 dark:border-slate-800/80 dark:bg-slate-950/60 dark:text-slate-400">
                 <tr>
                   <th className="px-5 py-2.5 font-medium">Watch</th>

@@ -2745,7 +2745,7 @@ export default function App() {
 
       {/* Main Content Shell */}
       <div className="relative z-10 flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl px-4 sm:px-8 dark:border-slate-800/80 dark:bg-[#090e1d]/80">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 sm:gap-4 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl px-3 sm:px-8 dark:border-slate-800/80 dark:bg-[#090e1d]/80">
           <div className="flex items-center gap-3 min-w-0">
             {layer !== 'website' && (
               <button
@@ -2779,11 +2779,11 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
             <PWAInstallButton variant="header" />
             {alphaUser ? (
               <div className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                <span className="max-w-[140px] truncate font-medium">
+                <span className="hidden min-[420px]:inline max-w-[90px] sm:max-w-[140px] truncate font-medium">
                   {alphaUser.displayName || alphaUser.email}
                 </span>
                 {alphaUser.role === 'owner' && (
@@ -2814,12 +2814,12 @@ export default function App() {
             >
               {activeIdentityAddress && <span className="live-glow-dot" aria-hidden="true" />}
               <Wallet className="h-3.5 w-3.5" />
-              {activeIdentityAddress ? shortAddr(activeIdentityAddress) : 'Connect Wallet'}
+              <span className="hidden min-[420px]:inline">{activeIdentityAddress ? shortAddr(activeIdentityAddress) : 'Connect Wallet'}</span><span className="min-[420px]:hidden">{activeIdentityAddress ? shortAddr(activeIdentityAddress) : 'Wallet'}</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-8 max-w-[1280px] w-full mx-auto space-y-6">
+        <main className="flex-1 px-3 py-4 pb-28 sm:px-8 sm:py-6 lg:pb-6 max-w-[1280px] w-full min-w-0 mx-auto space-y-6">
           {walletStatusMsg && (
             <div className="glass-panel flex items-center justify-between gap-4 rounded-xl px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
               <span>{walletStatusMsg}</span>
