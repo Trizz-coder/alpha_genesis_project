@@ -20,6 +20,10 @@
   nav a{color:#bcd7ff;text-decoration:none;text-shadow:0 0 14px rgba(56,189,248,.65)}
   nav a:hover,nav a:focus{color:#fff;text-decoration:underline}
   .hero{min-height:88vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 0 70px}
+  .logo5d{width:min(520px,86vw);border-radius:18px;margin:18px 0 6px;box-shadow:0 0 44px rgba(34,211,238,.35),0 0 90px rgba(249,115,22,.22);animation:logoTumble 16s linear infinite;transform-style:preserve-3d;will-change:transform}
+  .hero{perspective:1100px}
+  @keyframes logoTumble{0%{transform:rotateX(0deg) rotateY(0deg) rotateZ(0deg)}25%{transform:rotateX(38deg) rotateY(90deg) rotateZ(6deg)}50%{transform:rotateX(0deg) rotateY(180deg) rotateZ(0deg)}75%{transform:rotateX(-38deg) rotateY(270deg) rotateZ(-6deg)}100%{transform:rotateX(0deg) rotateY(360deg) rotateZ(0deg)}}
+  @media (prefers-reduced-motion:reduce){.logo5d{animation:none}}
   .eyebrow{letter-spacing:.34em;text-transform:uppercase;font-size:12px;color:#7dd3fc;text-shadow:0 0 18px rgba(56,189,248,.8)}
   h1{margin:18px 0 8px;font-size:clamp(44px,9vw,104px);line-height:.98;font-weight:900;letter-spacing:-.02em;
      background:linear-gradient(100deg,#fff 10%,#7dd3fc 38%,#c4b5fd 62%,#6ee7b7 88%);
@@ -71,6 +75,7 @@
 
   <div class="hero">
     <div class="eyebrow">One doorway · Every world connected</div>
+    <img class="logo5d" src="/assets/genesis-5d-logo.jpg" alt="Genesis Clearing Technologies 5D logo">
     <h1>Genesis Clearing<br>Technologies</h1>
     <div class="domain">genesisclearingtechnologies.net</div>
     <div class="orb" aria-hidden="true"></div>
