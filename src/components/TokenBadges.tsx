@@ -169,8 +169,8 @@ export const ALPHA_TOKEN_REGISTRY: Record<AlphaTokenTicker, AlphaTokenEntry> = {
 };
 
 const AGW_COIN_ICON_SRC = '/assets/agw-logo.png';
-const ETH_ICON_SRC = '/assets/ethereum-logo.png';
-const BTC_ICON_SRC = '/assets/bitcoin-logo.png';
+const AGETH_ICON_SRC = '/assets/ethereum-logo.png';
+const AGBTC_ICON_SRC = '/assets/bitcoin-logo.png';
 
 interface TokenBadgeProps {
   ticker: string;
@@ -211,15 +211,15 @@ export const TokenBadge: React.FC<TokenBadgeProps> = ({
     return <AlphaGenesisLogo size={size} className={className} />;
   }
 
-  if (base === 'BTC' && !btcImgErr) {
+  if (ticker === 'AGBTC' && !btcImgErr) {
     return (
       <div
         className={`inline-flex items-center justify-center overflow-hidden rounded-full bg-[#0B0F19] ring-1 ring-amber-400/50 shrink-0 ${className}`}
         style={{ width: size, height: size }}
       >
         <img
-          src={BTC_ICON_SRC}
-          alt="Bitcoin"
+          src={AGBTC_ICON_SRC}
+          alt="AGBTC"
           referrerPolicy="no-referrer"
           onError={() => setBtcImgErr(true)}
           className="h-full w-full object-cover"
@@ -228,15 +228,15 @@ export const TokenBadge: React.FC<TokenBadgeProps> = ({
     );
   }
 
-  if (base === 'ETH' && !ethImgErr) {
+  if (ticker === 'AGETH' && !ethImgErr) {
     return (
       <div
         className={`inline-flex items-center justify-center overflow-hidden rounded-full bg-[#0B0F19] ring-1 ring-indigo-400/50 shrink-0 ${className}`}
         style={{ width: size, height: size }}
       >
         <img
-          src={ETH_ICON_SRC}
-          alt="Ethereum"
+          src={AGETH_ICON_SRC}
+          alt="AGETH"
           referrerPolicy="no-referrer"
           onError={() => setEthImgErr(true)}
           className="h-full w-full object-cover"
